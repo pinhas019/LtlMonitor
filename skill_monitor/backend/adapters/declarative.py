@@ -172,6 +172,7 @@ class DeclarativeAdapter(SensorAdapter):
                 "samples_this_tick": n,
                 "refreshed": refreshed,
                 "dropped": self._dropped[src.id],
+                "tracked": bool(src.tracked),
             }
         return health
 
