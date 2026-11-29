@@ -1,0 +1,50 @@
+{
+  "system": "G1 humanoid, bottle grasp, Isaac Sim 4.5 (PhysX) -- GR00T VLA + SONIC whole-body controller + residual RL",
+  "source": "Dataset README (Frames/rl_results_failed_20261111/rl_results_failed/README.txt) and the field names/shapes observed in steps.jsonl and frames.jsonl. No system code was read.",
+  "frames": {
+    "world": "Simulator world frame, z up, metres. The table top is at about z = 0.77."
+  },
+  "topics": [
+    {
+      "topic": "/g1/state",
+      "type": "std_msgs/msg/String",
+      "encoding": "JSON, one object per message",
+      "rate_hz": 50,
+      "fields": {
+        "schema": {"type": "int", "doc": "Record schema version (1)."},
+        "type": {"type": "str", "doc": "Record kind, always 'tick'."},
+        "episode": {"type": "int", "doc": "Episode number within the run."},
+        "sim_time": {"type": "float", "unit": "s", "doc": "Simulator time."},
+        "wall": {"type": "float", "unit": "s", "doc": "Wall-clock time the record was written (UNIX)."},
+        "rl_step": {"type": "int", "doc": "Residual-RL decision counter."},
+        "body_q": {"type": "float[29]", "unit": "rad", "doc": "Body joint positions."},
+        "body_dq": {"type": "float[29]", "unit": "rad/s", "doc": "Body joint velocities."},
+        "sonic_target": {"type": "float[29]", "unit": "rad", "doc": "SONIC whole-body controller joint targets."},
+        "arm_offset": {"type": "float[7]", "doc": "Residual arm offset."},
+        "hand_cmd": {"type": "float[2]", "doc": "Hand open/close commands, left and right."},
+        "hand_q": {"type": "{left: float[7], right: float[7]}", "unit": "rad", "doc": "Hand joint positions."},
+        "root": {"type": "float[7]", "unit": "m, quaternion", "frame": "world", "doc": "Pelvis pose [x, y, z, qw, qx, qy, qz]. Quaternion order inferred from data (index 3 is about 1 when level): TODO(ask) confirm."},
+        "projected_gravity": {"type": "float[3]", "frame": "pelvis", "doc": "Unit gravity vector in the pelvis frame; [0, 0, -1] when upright."},
+        "bottle": {"type": "float[7]", "unit": "m, quaternion", "frame": "world", "doc": "Bottle pose [x, y, z, qw, qx, qy, qz], centre of the bottle. Same layout as root: TODO(ask) confirm."},
+        "contact_forces": {"type": "float[6]", "unit": "N", "doc": "Contact force per hand contact group (thumb, fingers, palm, ...). Group order: TODO(ask). The README grasp test is 'thumb + finger, or palm + 2 fingers, > 0.3 N'."},
+        "controller_mode": {"type": "str", "doc": "Active low-level controller; 'controller' while the stack is driving. Other values: TODO(ask)."},
+        "vla_token": {"type": "float[64]", "doc": "GR00T action token."},
+        "vla_frame": {"type": "int", "doc": "Camera frame index the VLA token was computed from."},
+        "vla_hands": {"type": "{left: float[7], right: float[7]}", "doc": "VLA hand targets."},
+        "vla_age_s": {"type": "float", "unit": "s", "doc": "Age of the VLA action in use."},
+        "rl": {"type": "{obs: float[53], mu: float[9], res: float[9], filt: float[9], step: int}", "doc": "Residual-RL observation, mean action, residual, filtered residual, step."}
+      }
+    },
+    {
+      "topic": "/g1/head_camera/image_raw/compressed",
+      "type": "sensor_msgs/msg/CompressedImage",
+      "encoding": "jpeg; NOTE red and blue are swapped (policy-client byte order)",
+      "rate_hz": "5 or 10 (per run, see camera_hz)",
+      "fields": {
+        "header.stamp": {"type": "time", "doc": "Time the frame was received by the policy client."},
+        "format": {"type": "str", "doc": "'jpeg'."},
+        "data": {"type": "uint8[]", "doc": "Head (ego) camera JPEG."}
+      }
+    }
+  ]
+}

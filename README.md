@@ -30,7 +30,8 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 | `skill_monitor/adapters/` | One JSON **descriptor per embodiment**: sensor schema + which topic field feeds which key. Data, not code. | — |
 | `skill_monitor/frontend/` | **Operator surface.** Skill Center control panel. | core (via ROS topics only) |
 | `skill_monitor/describer/` | Free-language description → validated spec. | core |
-| `skill_monitor/specs/` | The specs. Reach them with `skill_monitor.spec_path("g1")`. | — |
+| `skill_monitor/specs/` | The specs. Reach them with `skill_monitor.spec_path("g1")`. `specs/descriptions/` holds the plain-text skill descriptions and sensor schemes they are written from. | — |
+| `skill_monitor/sim/` | Recorded episodes replayed as topics, and the monitor evaluated over them ([docs/black_box_episodes.md](docs/black_box_episodes.md)). | core |
 | `tests/` | Pure-python, no ROS, no hardware. | all |
 | `deploy/` | Dockerfiles for the two images. | — |
 | `sim/` | MuJoCo + Nav2 verification harness. | — |
@@ -66,6 +67,13 @@ paths and a handful of named extractors (`quat_to_roll_pitch`, `min_range_points
 function in `core/adapter_spec.py`, not more JSON. It is validated on load — a step
 writing a key the schema does not declare fails immediately.
 
+## Adding a skill on a system whose code you cannot see
+
+Given a skill description, a sensor scheme (JSON or free text) and topic data, write
+the adapter from the scheme and the spec from the description. The worked example
+is the G1 bottle grasp, evaluated over 129 recorded episodes:
+[docs/black_box_episodes.md](docs/black_box_episodes.md).
+
 ## Install
 
 ```bash
@@ -86,6 +94,8 @@ python3 -m skill_monitor.frontend.skill_center --mock     # simulated monitor, n
 python3 -m skill_monitor.frontend.skill_center --mock --mock-llm   # …and no LLM
 python3 -m skill_monitor.backend.monitor_node   --formulas-file skill_monitor/specs/formulas_g1.json --passive
 python3 -m skill_monitor.backend.evaluator_node --adapter real_g1
+python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv   # needs spot
+python3 -m skill_monitor.sim.episodes play <ep_dir>                          # needs rclpy
 ```
 
 Build the images from the repo root (build context must be the root, so the whole

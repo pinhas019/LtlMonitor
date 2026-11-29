@@ -8,6 +8,24 @@ the plan.
 
 ---
 
+# Session 6 — the monitor on a system it cannot see, and an RA-L draft (2026-11-30)
+
+**Rule from the operator (do not re-litigate):** the monitor gets a skill description,
+a sensor scheme (JSON or free text) and topic data, and **never the system's code**.
+That includes awesome-humanoid: no clone, no submodule, no reading its source. If an API
+detail is missing, ask the operator, who approves it by hand.
+
+- Branch `integration/humanoid-episodes` (off `dev`), unpushed.
+- Commits as `aburmad <aburmad@post.bgu.ac.il>` (repo-local config, set this session).
+- Done:
+  - G1 bottle-grasp adapter and spec, derived from `specs/descriptions/`
+  - `skill_monitor/sim/episodes.py`, which replays episodes as topics and evaluates them
+  - [docs/black_box_episodes.md](docs/black_box_episodes.md), with the first numbers: 122/129 failures caught, cause agrees on 121/129, the 7 misses are exactly the 7 visual-glitch rejects
+- **First thing to do:** answer the `TODO(ask)` items in `specs/descriptions/g1_sim_sensors.json` (contact-group order, quaternion layout, controller_mode values), and get the 93 successful episodes for precision.
+- **Then:** the RA-L draft in `paper/` (branch `paper/ral-draft`).
+
+---
+
 # Session 5 — the suite got a machine of its own, and the git rules got teeth (2026-08-27)
 
 Everything is pushed. `git clone https://github.com/pinhas019/LtlMonitor.git` is still

@@ -164,8 +164,16 @@ claim; the exclusion count when it fails is the fidelity report.
    [clocking.md](clocking.md#two-bugs-this-exists-to-fix): `nav_stuck` debounces 10 s on the
    robot and **never fires** in sim. Until P2 lands, sim and real verdicts are not comparable.
 
-Two invariants worth asserting in tests rather than prose: every shipped descriptor exposes
-the same schema keys, and the monitor package never reads `skill_monitor/adapters/`.
+Two invariants worth asserting in tests rather than prose: every shipped *navigation*
+descriptor exposes the same schema keys, and the monitor package never reads
+`skill_monitor/adapters/`.
+
+**A second skill, on a system seen only from outside.** `g1_pick_place_sim` is a
+manipulation descriptor. It composes neither fragment: its schema is inline, derived from a
+sensor scheme rather than from code. Its spec, `formulas_g1_bottle_grab.json`, runs on the
+same engine. The episodes are replayed as topics by `skill_monitor/sim/episodes.py`; see
+[black_box_episodes.md](black_box_episodes.md). The nav-only pins in
+`tests/test_adapter_spec.py` iterate `NAV_ADAPTERS` for this reason.
 
 ## Deployment
 
