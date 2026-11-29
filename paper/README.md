@@ -1,0 +1,29 @@
+# RA-L draft: Monitoring Humanoid Skills from the Outside
+
+Skill-agnostic runtime verification and failure detection over topic data. The
+monitor sees a skill description, a sensor scheme and topics, and never the code.
+
+## Build
+
+```bash
+cd paper
+docker run --rm -u $(id -u):$(id -g) -v $PWD:/p -w /p texlive/texlive:latest-medium \
+  latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
+```
+
+## Numbers are generated, never typed
+
+```bash
+# 1. evaluate (needs spot: the monitor image) -> paper/data/*.csv
+#    see docs/black_box_episodes.md for the docker line
+python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out paper/data/g1_grasp_failed_129.csv
+# 2. CSV -> tables/*.tex (the table and the \nCaught-style macros used in the text)
+python3 paper/experiments/make_tables.py
+```
+
+## Before submission
+
+- `IEEEtran.cls` is v1.7a, copied from the RSS paper: replace it with v1.8b from CTAN.
+- The draft uses `ieeetr.bst` (TeX Live medium has no `IEEEtran.bst`): switch to `IEEEtran.bst`.
+- Every bib entry under "Added for this paper" is written from memory: verify each one.
+- Every `\todo{}`: authors, the 93 successful episodes (precision), E1 (nav and real G1), E3 (image channel), E4 (overhead), the SONIC citation.

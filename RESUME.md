@@ -43,7 +43,7 @@ perception (needs OPENAI_API_KEY from the operator + model choice), re-run, pape
   - The run is in-process, not through ROS; the live path still lacks `state_fresh` and `camera_fresh` (see the doc)
   - Episode viewer (GUI): `eval --traces DIR` writes per-tick traces; `python3 -m skill_monitor.sim.viewer <data> --results … --traces …` browses them on the host (no Spot), checked with headless Chrome on a knocked-over episode and a manual reject. Architecture, install and run are in the doc, UML in `docs/uml/black_box_episodes.md` (rendered with `minlag/mermaid-cli:11.4.2`)
 - **First thing to do:** answer the `TODO(ask)` items in `specs/descriptions/g1_sim_sensors.json` (contact-group order, quaternion layout, controller_mode values); get the 93 successful episodes for precision; ask about the contradictory `2213__tapered…/ep_0001` labels.
-- **Then:** the RA-L draft in `paper/` (branch `paper/ral-draft`).
+- **RA-L draft:** `paper/` on branch `paper/ral-draft`, stacked on `integration/humanoid-episodes`. It builds to 3 pages; the open `\todo`s are listed in [paper/README.md](paper/README.md).
 
 ---
 

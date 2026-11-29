@@ -66,6 +66,11 @@ is the G1 bottle grasp, evaluated over 129 recorded episodes and browsable in an
 viewer: [docs/black_box_episodes.md](docs/black_box_episodes.md) (architecture, install,
 run, the viewer), with UML in [docs/uml/black_box_episodes.md](docs/uml/black_box_episodes.md).
 
+## Paper
+
+The RA-L draft lives in [`paper/`](paper/README.md). Its tables are generated from
+`paper/data/` by `paper/experiments/make_tables.py`.
+
 ## Install
 
 ```bash

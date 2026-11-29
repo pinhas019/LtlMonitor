@@ -1,0 +1,300 @@
+\documentclass[letterpaper,10pt,journal,twoside]{IEEEtran}
+% RA-L uses IEEEtran in journal mode. IEEEtran.cls here is v1.7a (copied from the
+% companion RSS paper); switch to the current v1.8b from CTAN before submission.
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,stmaryrd}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage[hidelinks]{hyperref}
+
+\colorlet{tc}{red}\colorlet{TC}{red} % both cases: running heads are uppercased
+\newcommand{\todo}[1]{\textcolor{tc}{[TODO: #1]}}
+\newcommand{\sys}{\textsc{SkillMon}} % working name
+\input{tables/e2_numbers}
+
+\begin{document}
+
+\title{Monitoring Humanoid Skills from the Outside:\\
+Skill-Agnostic Runtime Verification and Failure Detection over Topic Data}
+
+\author{\todo{authors and affiliations}%
+\thanks{Manuscript received \todo{date}. This paper was recommended for publication by \todo{editor}.}}
+
+\markboth{IEEE Robotics and Automation Letters. Preprint version. \todo{month year}}%
+{\todo{short author list}: Monitoring Humanoid Skills from the Outside}
+
+\maketitle
+
+\begin{abstract}
+Humanoid skills are increasingly produced by learned policies (vision-language-action
+models, whole-body controllers and residual reinforcement learning) whose internal state
+explains little about whether a task is going well, and whose code the integrator often
+cannot read. We present \sys{}, a runtime monitor that needs none of it: its only inputs are
+a plain-text skill description, a sensor scheme that says what each topic publishes, and the
+topic data itself. The scheme becomes a declarative \emph{adapter} (one per robot) and the
+description becomes a \emph{specification} of atomic propositions, linear temporal logic
+(LTL) formulas, execution phases and named failure modes (one per skill). Each formula is
+compiled into a deterministic B\"uchi automaton and stepped exactly once per clock tick, so
+the verdict depends only on the observation stream and not on message arrival rates. On
+\nEpisodes{} failed episodes of a simulated Unitree G1 grasping a bottle, recorded from a
+GR00T + whole-body-controller + residual-RL stack and replayed as topics, \sys{} flags
+\nCaught{} as failures and names a cause that agrees with the dataset label in \nAgree{}.
+The \nRejectsPassed{} episodes it misses are exactly the \nRejects{} that pass the
+simulator's physical success test and were rejected by a human only for looking
+unrealistic on video. \todo{one sentence on successes and precision once the 93 successful
+episodes are evaluated; one sentence on the real-robot deployment.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+Humanoid robots, failure detection and recovery, formal methods in robotics, software
+architecture for robotic and automation.
+\end{IEEEkeywords}
+
+% =========================================================================
+\section{Introduction}
+\IEEEPARstart{A}{} humanoid that picks up a bottle reports almost nothing about how the
+attempt is going. A learned policy emits joint targets, not a progress estimate, and its
+self-assessment, where it has one, is the least trustworthy signal on the robot. Yet someone
+has to decide, while the attempt runs, whether the bottle was knocked over, whether the
+controller stopped, or whether the hand simply never closed. In integration work that
+someone usually cannot read the policy's code. What they can always do is subscribe to
+topics.
+
+Runtime verification (RV) offers the right shape of answer: a formal property, a monitor
+synthesised from it, and a verdict computed over the observed trace~\cite{leucker2009brief,
+bauer2011ltl}. Robotic RV frameworks exist~\cite{huang2014rosrv,ferrando2020rosmonitoring},
+but they are typically built per system: the property is written against that system's
+messages, and moving to a new robot or a new skill means rewriting both. Learned-policy
+failure detectors~\cite{agia2024sentinel,liu2023reflect} come from the other direction:
+they are general over tasks, but they give up the explicit, inspectable failure taxonomy an
+operator needs in order to act.
+
+We argue the two can meet if the monitor is \emph{split at the right seam}. Everything
+about the robot (which topics exist, which field means what, at what rate) belongs in a
+per-robot adapter written from a sensor scheme. Everything about the skill (what progress
+looks like, what must never happen) belongs in a per-skill specification written from a
+description. The engine between them is the same for every robot and every skill.
+
+\noindent\textbf{Contributions.}
+\begin{enumerate}
+\item A black-box monitoring architecture whose only inputs are a skill description, a
+      sensor scheme and topic data, with mechanical checks that the adapter reads only what
+      the scheme declares and the specification only what the adapter provides
+      (Sec.~\ref{sec:arch}).
+\item A tick-synchronous engine: deterministic B\"uchi automata stepped once per tick over
+      windowed observations, with execution phases, named failure modes in a closed fault
+      taxonomy, and an explicit no-data verdict (Sec.~\ref{sec:formal}).
+\item Skill-agnosticism shown on two skills (navigation and grasping) and two embodiment sources (simulated and real G1) with the engine
+      unchanged (Sec.~\ref{sec:eval}). \todo{real-G1 numbers.}
+\item A failure-detection evaluation on \nEpisodes{} recorded humanoid grasp episodes
+      replayed as topics, including the cases a state-only monitor provably cannot see
+      (Sec.~\ref{sec:eval}).
+\end{enumerate}
+
+% =========================================================================
+\section{Related Work}
+
+\noindent\textbf{Runtime verification.} LTL monitoring over finite prefixes is well
+understood~\cite{bauer2011ltl}; tools differ mainly in specification language and target
+(see~\cite{falcone2021taxonomy} for a taxonomy). Stream-based monitors such as
+RTLola~\cite{baumeister2020rtlola} and R2U2~\cite{reinbacher2014r2u2} target avionics with
+real-time guarantees. For ROS, ROSRV~\cite{huang2014rosrv} interposes on the message bus,
+and ROSMonitoring~\cite{ferrando2020rosmonitoring} generates monitors from
+specifications over topics. \sys{} shares their topic-level view but adds the adapter/spec
+split, phases and a fault taxonomy aimed at an operator, and is built so that the same
+engine image runs against sim and robot. \todo{position against STL-robustness monitors.}
+
+\noindent\textbf{Skills and self-adaptation.} Skill platforms such as
+SkiROS2~\cite{mayr2023skiros2} attach pre- and postconditions to skills in the
+architecture; self-adaptive frameworks (MROS~\cite{bozhinoski2022mros},
+SUAVE~\cite{silva2023suave}, ReBeT~\cite{alberts2024rebet}) monitor quality attributes to
+reconfigure. Static checkers (HAROS~\cite{santos2021haros},
+ROSDiscover~\cite{timperley2022rosdiscover}) find architectural misconfigurations before
+run time. All of these assume access to the system's architecture or code; \sys{} assumes
+only its topics.
+
+\noindent\textbf{Failure detection for learned policies.} Recent work monitors generative
+policies for consistency and progress~\cite{agia2024sentinel} or explains failures after
+the fact with language models~\cite{liu2023reflect}. These are task-general but produce a
+score or a narrative rather than a named, formally defined fault. Synthesis from temporal
+logic~\cite{kressgazit2018synthesis} goes the other way, constructing controllers that are
+correct by design; we only observe.
+
+% =========================================================================
+\section{Formal Model}\label{sec:formal}
+
+\noindent\textbf{Observations and ticks.} Each topic delivers messages at its own rate. A
+global clock with period $\Delta$ ($10$\,Hz here) closes a \emph{window} at every tick $k$:
+all samples that arrived in $((k-1)\Delta, k\Delta]$ are folded per key by a declared policy
+(\texttt{last}, \texttt{min}, \texttt{max}, \dots) into the observation $o_k$. Keys with no
+sample hold their previous value, and per-source freshness says whether a value is current
+or held. The tick never waits for data, and a tick with no data is the one that must report
+it. Exactly one automaton step happens per tick, so $\mathbf{X}$ means ``$\Delta$ later'' and a
+replay at any speed produces the same trace.
+
+\noindent\textbf{Atomic propositions.} An AP $p$ is a rule
+$p(o_k) = \llbracket e_p \rrbracket_{o_k}$, where $e_p$ is a side-effect-free expression over
+adapter keys (e.g.\ \texttt{contact\_groups >= 2 and bottle\_lift\_m >= 0.10}). The set of
+keys a rule may use is fixed by the adapter's schema and checked when the spec is loaded.
+
+\noindent\textbf{Formulas and verdicts.} Each LTL formula $\varphi$ is translated with
+Spot~\cite{duretlutz2022spot} into a deterministic, complete, state-based B\"uchi automaton
+$\mathcal{A}_\varphi$. After the prefix $\sigma_{0..k}$ the monitor for $\varphi$ is
+\textsc{Violated} if $\mathcal{A}_\varphi$ is in a sink from which no accepting state is
+reachable, \textsc{Accepted} if it is in an accepting state, and \textsc{Inconclusive}
+otherwise. The episode verdict additionally distinguishes \textsc{Inconclusive-No-Data},
+when the inputs of the deciding APs are stale.
+
+\noindent\textbf{Specification.} A spec $S = (P, \Phi, F, \Pi, \tau^+, \tau^-)$ holds APs $P$;
+progress properties $\Phi$; named failure modes $F$, each a formula with a name and a fault
+category in the closed set \{\textsc{Safety}, \textsc{Invariant}, \textsc{Timeout},
+\textsc{Progress}\}; execution phases $\Pi$ with enter, exit, invariant and progress
+conditions and timing bounds; and terminal success and failure conditions. A failure mode
+is reported at the first tick its monitor is \textsc{Violated}. \todo{intervention ladder
+CONTINUE $<$ WARN $<$ SLOW $<$ REPLAN $<$ HALT $<$ ABORT; shadow mode in this paper.}
+
+% =========================================================================
+\section{Architecture}\label{sec:arch}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=4mm and 6mm, font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum height=7mm, inner sep=2pt},
+  doc/.style={box, fill=gray!10}, ->, >=Stealth]
+\node[doc] (scheme) {sensor\\scheme};
+\node[doc, below=of scheme] (desc) {skill\\description};
+\node[box, right=of scheme] (adapter) {adapter\\(per robot)};
+\node[box, right=of desc] (spec) {spec\\(per skill)};
+\node[box, above=3mm of adapter] (topics) {topics (live or replayed)};
+\node[box, right=10mm of adapter, yshift=-5.5mm, minimum height=16mm] (engine) {engine\\APs + DBAs\\per tick};
+\node[box, right=of engine] (verdict) {verdict\\cause\\$t_\mathrm{detect}$};
+\draw (scheme) -- (adapter);
+\draw (desc) -- (spec);
+\draw (adapter) -- node[right, font=\scriptsize]{keys} (spec);
+\draw (topics) -- (adapter);
+\draw (adapter) -- node[above, font=\scriptsize]{$o_k$} (engine.west |- adapter);
+\draw (spec) -- (engine.west |- spec);
+\draw (engine) -- (verdict);
+\end{tikzpicture}
+\caption{Black-box monitoring. The grey documents are written by the system's owner; the topics are the system's own output. The
+adapter may read only what the scheme declares, and the spec only what the adapter provides;
+both are checked mechanically.}
+\label{fig:arch}
+\end{figure}
+
+\noindent\textbf{Inputs.} The \emph{sensor scheme} lists topics with message type, rate and,
+per field, its meaning, unit and frame. It may be JSON or free text. Anything the scheme
+does not state is not guessed; it is returned to the system owner as a question. The
+\emph{skill description} is the owner's plain-language account of the skill: what success
+means and what must never happen.
+
+\noindent\textbf{Adapter.} A JSON descriptor maps topic fields to schema keys through field
+paths and a small library of named extractors (array index, count above a threshold, tilt
+from a pose quaternion, change since the first sample). Anything that needs real arithmetic is a
+named function rather than more JSON. The descriptor is validated on load: a step that
+writes an undeclared key, an unknown fold policy or a mistyped argument is an error, not a
+silent default.
+
+\noindent\textbf{Engine and services.} An evaluator folds topic windows into observations and
+evaluates APs; a monitor steps the automata and publishes verdicts; a clock drives both.
+They exchange versioned JSON on \texttt{/monitor/*} topics. The monitor never reads an
+adapter and the evaluator never reads a spec, which is what lets one engine image serve
+every robot. \todo{tier-1 on robot / tier-2 on server; overhead E4.}
+
+\noindent\textbf{Replay.} A recorded episode is replayed by publishing its messages on the
+topics the scheme declares, at their recorded arrival times. The monitor cannot tell a
+replay from a live run, and since the trace depends only on the ticks, neither can its
+verdict.
+
+% =========================================================================
+\section{Case Study: Humanoid Bottle Grasp}\label{sec:case}
+
+\noindent\textbf{System, as described to the monitor.} A Unitree G1 stands at a table with one
+bottle. A GR00T vision-language-action model~\cite{nvidia2025gr00t} drives a whole-body
+controller \todo{cite SONIC}, with a residual RL policy on the arm, in Isaac Sim. The
+scheme declares two topics: a 50\,Hz JSON state stream (pelvis and bottle poses, projected
+gravity, six hand contact-group forces, controller mode, age of the policy action, \dots)
+and the head camera at 5--10\,Hz.
+
+\noindent\textbf{Description.} Success means the bottle is grasped (at least two contact
+groups above 0.3\,N), lifted at least 10\,cm, and still held so at the end of the 25\,s
+episode. It must never be knocked over, pushed off its spot, or let go in the air. The robot
+must stay upright, and the stack must keep publishing.
+
+\noindent\textbf{Specification.} From these, the spec has 12 APs, one progress property
+$\mathbf{F}(\mathit{grasped} \wedge \mathbf{F}\,\mathit{held\_high})$, four phases (reach,
+grasp, lift, hold) and eight failure modes, e.g.\
+$\mathit{bottle\_knocked\_over} = \mathbf{G}\,\neg(\mathit{tilt} > 45^\circ)$,
+$\mathit{dropped\_in\_air} = \mathbf{G}\,\neg(\mathit{lift} > 3\,\mathrm{cm} \wedge
+\mathit{contacts} < 2)$, and
+$\mathit{stack\_silent} = \mathbf{G}(\mathit{state\_live} \wedge
+\mathit{controller\_active})$. Because the description fixes a 25\,s horizon, the monitor
+keeps ticking to 25\,s even when the topics stop, and that is how a silent stack is caught.
+
+% =========================================================================
+\section{Evaluation}\label{sec:eval}
+
+\noindent\textbf{Data.} 222 episodes (93 successful, 129 failed) recorded on 2026-11-10/11
+across two camera looks, two residual-RL scales and original and varied bottles. Labels come
+from the simulator's automatic test plus a human video review that rejected 7 automatically
+successful episodes as glitching. The monitor never sees the labels. Raw streams are
+currently available for the 129 failed episodes. \todo{evaluate the 93 successes: false
+alarms and precision.}
+
+\noindent\textbf{E2 -- Detection and diagnosis.} Table~\ref{tab:confusion} cross-tabulates the
+dataset's failure reason with the first failure mode the monitor reports. \sys{} flags
+\nCaught{}/\nEpisodes{} failed episodes, and its cause agrees with the label in
+\nAgree{}/\nEpisodes{}. A \texttt{bottle\_fallen} episode is flagged a median
+\leadFallenMedian\,s before the harness ends it. A stopped controller is detected a median
+\leadStoppedMedian\,s after the last message, which is bounded by the 1\,s freshness window
+declared in the adapter.
+
+\begin{table}[t]
+\centering
+\caption{Dataset failure reason vs.\ the monitor's first failure mode
+(\nEpisodes{} failed episodes; generated from \texttt{paper/data}).}
+\label{tab:confusion}
+\input{tables/e2_confusion}
+\end{table}
+
+\noindent\textbf{What a state-only monitor cannot see.} The \nRejectsPassed{}
+\texttt{time\_limit} episodes the monitor calls successful are exactly the \nRejects{} human
+rejects. Physically they meet the success test; they were rejected because the motion looks
+unrealistic on video. We read this as a property of the inputs, not a defect of the engine:
+no rule over poses and forces can express ``looks wrong''. It is the case for the image
+channel (E3).
+
+\noindent\textbf{E1 -- Same engine, other skills.} \todo{navigation spec on the real G1 and on
+MuJoCo/Isaac adapters; engine and image unchanged.}
+
+\noindent\textbf{E3 -- The image channel.} \todo{an image-based AP over the head camera, and
+whether it flags the \nRejects{} rejects without new false alarms.}
+
+\noindent\textbf{E4 -- Overhead.} \todo{per-tick latency and CPU of evaluator + monitor on the
+robot computer.}
+
+% =========================================================================
+\section{Limitations}
+The evaluation so far uses simulated data, failed episodes only, and one robot. The monitor
+runs in shadow mode: it reports, it does not intervene. The specification was written by
+hand from the description, and generating it is left to future work. Thresholds (45$^\circ$, 10\,cm
+push, 1\,s freshness) were set from the description before the first run, not tuned on the
+labels; whether they transfer to the real robot is open. Where the scheme leaves a field's
+meaning unstated (e.g.\ the order of the contact groups), the monitor uses only
+order-independent quantities.
+
+% =========================================================================
+\section{Conclusion}
+A monitor that sees only a description, a sensor scheme and topics can already name the
+cause of most failures of a learned humanoid grasping stack, and it fails exactly where its
+inputs give it nothing to go on. \todo{close with real-robot result.}
+
+\bibliographystyle{ieeetr} % draft: IEEEtran.bst is not in texlive-medium; use it for submission
+\bibliography{references}
+
+\end{document}
