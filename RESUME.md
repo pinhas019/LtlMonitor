@@ -20,8 +20,10 @@ detail is missing, ask the operator, who approves it by hand.
 - Done:
   - G1 bottle-grasp adapter and spec, derived from `specs/descriptions/`
   - `skill_monitor/sim/episodes.py`, which replays episodes as topics and evaluates them
-  - [docs/black_box_episodes.md](docs/black_box_episodes.md), with the first numbers: 122/129 failures caught, cause agrees on 121/129, the 7 misses are exactly the 7 visual-glitch rejects
-- **First thing to do:** answer the `TODO(ask)` items in `specs/descriptions/g1_sim_sensors.json` (contact-group order, quaternion layout, controller_mode values), and get the 93 successful episodes for precision.
+  - [docs/black_box_episodes.md](docs/black_box_episodes.md), with the first numbers on a sim-time clock: 121/129 failures caught; the 8 misses are the 7 visual-glitch rejects plus one episode whose labels contradict each other
+  - **No false-alarm rate yet:** the data has failed episodes only
+  - The run is in-process, not through ROS; the live path still lacks `state_fresh` and `camera_fresh` (see the doc)
+- **First thing to do:** answer the `TODO(ask)` items in `specs/descriptions/g1_sim_sensors.json` (contact-group order, quaternion layout, controller_mode values); get the 93 successful episodes for precision; ask about the contradictory `2213__tapered…/ep_0001` labels.
 - **Then:** the RA-L draft in `paper/` (branch `paper/ral-draft`).
 
 ---
