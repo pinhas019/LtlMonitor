@@ -69,20 +69,56 @@ sees them.
 
 ### First result (2026-11-30, 129 failed episodes with raw data)
 
+The clock is **sim time**. The dataset's `seconds` matches the `sim_time` span of each
+episode to a median 0.02 s, while wall time drifts by up to 4 s. Camera frames carry
+only wall stamps, so each frame is placed at the sim time of the last state record
+written before it arrived.
+
 | dataset reason | n | monitor cause |
 |---|---|---|
 | `bottle_fallen` | 53 | knocked_over 40, dropped_in_air 8, pushed_away 5 |
-| `controller_stopped` | 46 | stack_silent 28, camera_silent 18 |
-| `time_limit` (failed) | 27 | not_held_at_end 17, dropped_in_air 3, **SUCCESS 7** |
+| `controller_stopped` | 46 | camera_silent 34, stack_silent 12 |
+| `time_limit` (failed) | 27 | not_held_at_end 16, dropped_in_air 3, **SUCCESS 8** |
 | `tracking_blocked` | 2 | stack_silent 2 |
-| `recorder_closed` | 1 | dropped_in_air 1 |
+| `recorder_closed` | 1 | stack_silent 1 |
 
-- **Detection:** 122 of 129 episodes were flagged as failures. The monitor's cause
-  agrees with the label in 121 of 129.
-- **The 7 called "SUCCESS":** these are exactly the 7 manual rejects. They pass the
-  automatic physical test and were rejected only for looking glitchy on video. A
-  state-only spec cannot see that; it is the case for an image channel.
-- **Lead time:** a `bottle_fallen` episode is flagged a median of 1.1 s before the
-  harness ends the episode.
-- **Missing:** precision needs the 93 successful episodes, whose raw data is not on
-  this host.
+- **Detection:** 121 of 129 episodes were flagged as failures.
+- **No false-alarm rate yet.** Every episode here failed, so a monitor that always
+  said FAILURE would score 129/129. The precision number needs the 93 successful
+  episodes, whose raw data is not on this host.
+- **"Cause agrees" uses a hand-made map** (`AGREES` in `sim/episodes.py`), written after
+  the label counts had been seen:
+  - fallen: tipped, fell, dropped or pushed
+  - stopped, blocked or closed: stack, camera or policy silent
+  - `time_limit`: not held at the end, dropped or pushed
+
+  Under it, 121/129 agree. Of those, 16 are the `not_held_at_end` fallback and 49 are
+  "a stream stopped".
+- **The 8 "SUCCESS" episodes:**
+  - **7 are exactly the manual rejects.** They pass the physical test and were rejected
+    only for looking glitchy on video; a state-only spec cannot see that.
+  - **1 is a labelling question** (`isaac_look/half_rl__varied_bottles/2213__tapered…/ep_0001`).
+    Its own fields say grasped, held, `held_to_end=True` and `success_held: true`, yet
+    `success=False` and it is not in `manual_rejects.csv`.
+- **Timing:** a `bottle_fallen` episode is flagged at least 1.0 s (median 1.1 s) before
+  the harness ends it. A stopped controller is detected 0.8 to 1.0 s after its last
+  message, which is the 1 s freshness window.
+
+### What this run is, and what it is not
+
+- **It is** the real adapter fold (`SensorState`), the real rule evaluation and the
+  real Spot automata, fed the episode's messages in arrival order, in one process.
+- **It is not** a run through ROS. Nothing is published, and the evaluator and monitor
+  nodes are not involved.
+  - Execution phases are not evaluated; only formulas and failure modes are.
+  - JPEG bytes are never read: the camera counts only as a stream that is alive or not.
+  - `play` (publish an episode on the topics) is written but has not been run.
+- **Live gap:** `state_fresh` and `camera_fresh` are computed by this runner from the
+  source clocks. The live evaluator reports staleness as `__stale__` and writes no such
+  keys, so on the live path they would sit at their `false` defaults and
+  `stack_silent` and `camera_silent` would fire at once. Map `__stale__` into those
+  keys before running live.
+- **Spec authorship:** the author of the spec had seen the label counts and signal
+  ranges and traced one failed episode before writing it. After the first run, the
+  start-up rule for freshness was changed: a source now gets its window for the first
+  message too. There is no held-out split.

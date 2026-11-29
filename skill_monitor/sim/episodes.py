@@ -21,6 +21,7 @@ the two ever have to agree tick for tick.
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import json
 import sys
@@ -38,19 +39,26 @@ FRESH_S = 1.0
 
 
 def events(ep_dir) -> list:
-    """(t, source_id, payload) in arrival order; t in seconds from the first record."""
+    """(t, source_id, payload) in arrival order; t in SIM seconds from the first record.
+
+    Sim time, not wall: the episode's 25 s and the dataset's `seconds` are sim time,
+    and wall time drifts from it by up to 4 s in this data. Frames carry only wall
+    stamps, so each is placed at the sim time of the last state record written at or
+    before it arrived."""
     ep = Path(ep_dir)
     state = [json.loads(line) for line in open(ep / "steps.jsonl", encoding="utf-8") if line.strip()]
     if not state:
         return []
-    t0 = state[0]["wall"]
-    out = [(r["wall"] - t0, "state", r) for r in state]
+    s0 = state[0]["sim_time"]
+    out = [(r["sim_time"] - s0, "state", r) for r in state]
+    walls = [r["wall"] for r in state]
     frames = ep / "frames.jsonl"
     if frames.exists():
         for line in open(frames, encoding="utf-8"):
             if line.strip():
                 f = json.loads(line)
-                out.append((f["received_wall"] - t0, "camera",
+                i = max(0, bisect.bisect_right(walls, f["received_wall"]) - 1)
+                out.append((state[i]["sim_time"] - s0, "camera",
                             {"format": "jpeg", "file": str(ep / "frames" / f["file"])}))
     out.sort(key=lambda e: e[0])
     return out

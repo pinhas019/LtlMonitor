@@ -68,6 +68,11 @@ class GOnly:
         return out
 
 
+#: Wall time runs 20 % fast against sim time, as it drifts in the real data: every
+#: time asserted below is SIM time, which is what the labels and the 25 s mean.
+DRIFT = 1.2
+
+
 def _episode(tmp_path, seconds=25.0, lift=0.0, tip_at=None, grasp_at=None, cam=True):
     """A 50 Hz episode: bottle at z=0.8, optionally grasped+lifted or tipped over."""
     ep = tmp_path / "ep_0001"
@@ -81,13 +86,14 @@ def _episode(tmp_path, seconds=25.0, lift=0.0, tip_at=None, grasp_at=None, cam=T
             grasp = grasp_at is not None and t >= grasp_at
             z = 0.8 + (lift if grasp and t >= grasp_at + 1 else 0.0)
             f.write(json.dumps({
-                "wall": 1000.0 + t, "sim_time": t, "bottle": [0.4, 0.0, z] + q,
+                "wall": 1000.0 + DRIFT * t, "sim_time": t, "bottle": [0.4, 0.0, z] + q,
                 "root": [0, 0, 0.78, 1, 0, 0, 0], "projected_gravity": [0, 0, -1],
                 "contact_forces": [0, 5, 5, 0, 0, 0] if grasp else [0] * 6,
                 "controller_mode": "controller", "vla_age_s": 0.01}) + "\n")
     with open(ep / "frames.jsonl", "w", encoding="utf-8") as f:
         for k in range(int(seconds * 5) if cam else 0):
-            f.write(json.dumps({"file": f"{k:06d}.jpg", "received_wall": 1000.05 + k / 5}) + "\n")
+            f.write(json.dumps({"file": f"{k:06d}.jpg",
+                                "received_wall": 1000.0 + DRIFT * (0.05 + k / 5)}) + "\n")
     return ep
 
 
