@@ -43,10 +43,10 @@ compiled into a deterministic B\"uchi automaton and stepped exactly once per clo
 the verdict depends only on the observation stream and not on message arrival rates. On
 \nEpisodes{} failed episodes of a simulated Unitree G1 grasping a bottle, recorded from a
 GR00T + whole-body-controller + residual-RL stack and replayed as topics, \sys{} flags
-\nCaught{} as failures and names a cause that agrees with the dataset label in \nAgree{}.
-The \nRejectsPassed{} episodes it misses are exactly the \nRejects{} that pass the
-simulator's physical success test and were rejected by a human only for looking
-unrealistic on video. \todo{one sentence on successes and precision once the 93 successful
+\nCaught{} as failures. Of the \nMissed{} it calls successful, \nRejectsPassed{} are
+exactly the \nRejects{} that pass the simulator's physical success test and were rejected by
+a human only for looking unrealistic on video, and one carries contradictory labels. With
+failed episodes only, no false-alarm rate is reported yet. \todo{one sentence on successes and precision once the 93 successful
 episodes are evaluated; one sentence on the real-robot deployment.}
 \end{abstract}
 
@@ -89,8 +89,9 @@ description. The engine between them is the same for every robot and every skill
 \item A tick-synchronous engine: deterministic B\"uchi automata stepped once per tick over
       windowed observations, with execution phases, named failure modes in a closed fault
       taxonomy, and an explicit no-data verdict (Sec.~\ref{sec:formal}).
-\item Skill-agnosticism shown on two skills (navigation and grasping) and two embodiment sources (simulated and real G1) with the engine
-      unchanged (Sec.~\ref{sec:eval}). \todo{real-G1 numbers.}
+\item An engine designed to stay unchanged across skills and embodiments: the same code
+      runs a navigation spec over three robot adapters and, here, a grasping spec over a
+      fourth (Sec.~\ref{sec:eval}). \todo{E1: navigation and real-G1 numbers are not yet run.}
 \item A failure-detection evaluation on \nEpisodes{} recorded humanoid grasp episodes
       replayed as topics, including the cases a state-only monitor provably cannot see
       (Sec.~\ref{sec:eval}).
@@ -206,10 +207,12 @@ They exchange versioned JSON on \texttt{/monitor/*} topics. The monitor never re
 adapter and the evaluator never reads a spec, which is what lets one engine image serve
 every robot. \todo{tier-1 on robot / tier-2 on server; overhead E4.}
 
-\noindent\textbf{Replay.} A recorded episode is replayed by publishing its messages on the
-topics the scheme declares, at their recorded arrival times. The monitor cannot tell a
-replay from a live run, and since the trace depends only on the ticks, neither can its
-verdict.
+\noindent\textbf{Replay.} A recorded episode is a sequence of messages on the topics the
+scheme declares, each with its arrival time. For evaluation we feed them, in arrival
+order and on the episode's simulation clock, through the same adapter fold, rule
+evaluation and automata the live services use. Since the trace depends only on the ticks,
+replay speed cannot change the verdict. \todo{run the same episodes through the ROS
+services (publish on the topics), and show the verdicts match.}
 
 % =========================================================================
 \section{Case Study: Humanoid Bottle Grasp}\label{sec:case}
@@ -248,10 +251,16 @@ alarms and precision.}
 
 \noindent\textbf{E2 -- Detection and diagnosis.} Table~\ref{tab:confusion} cross-tabulates the
 dataset's failure reason with the first failure mode the monitor reports. \sys{} flags
-\nCaught{}/\nEpisodes{} failed episodes, and its cause agrees with the label in
-\nAgree{}/\nEpisodes{}. A \texttt{bottle\_fallen} episode is flagged a median
-\leadFallenMedian\,s before the harness ends it. A stopped controller is detected a median
-\leadStoppedMedian\,s after the last message, which is bounded by the 1\,s freshness window
+\nCaught{}/\nEpisodes{} failed episodes. Because every episode here failed, this is recall
+only: a monitor that always answered ``failure'' would score the same, and the false-alarm
+rate awaits the successful episodes. Under a fixed reason-to-cause map (fallen $\mapsto$
+knocked over, fell, dropped or pushed; stopped, blocked or closed $\mapsto$ a silent
+stream; time limit $\mapsto$ not held at the end, dropped or pushed), the cause agrees in
+\nAgree{}/\nEpisodes{}. The map was written after the label counts had been seen. All
+times are simulation time, which is what the labels use; wall time drifts from it by up to
+4\,s in these recordings. A \texttt{bottle\_fallen} episode is flagged at least 1.0\,s
+(median \leadFallenMedian\,s) before the harness ends it. A stopped controller is detected
+a median \leadStoppedMedian\,s after its last message, within the 1\,s freshness window
 declared in the adapter.
 
 \begin{table}[t]
@@ -262,9 +271,10 @@ declared in the adapter.
 \input{tables/e2_confusion}
 \end{table}
 
-\noindent\textbf{What a state-only monitor cannot see.} The \nRejectsPassed{}
-\texttt{time\_limit} episodes the monitor calls successful are exactly the \nRejects{} human
-rejects. Physically they meet the success test; they were rejected because the motion looks
+\noindent\textbf{What a state-only monitor cannot see.} Of the \nMissed{} \texttt{time\_limit}
+episodes the monitor calls successful, \nRejectsPassed{} are exactly the \nRejects{} human
+rejects. The remaining one is labelled failed although its own outcome fields record a
+grasp held to the end; we report it as a labelling question rather than a detection. Physically they meet the success test; they were rejected because the motion looks
 unrealistic on video. We read this as a property of the inputs, not a defect of the engine:
 no rule over poses and forces can express ``looks wrong''. It is the case for the image
 channel (E3).
@@ -282,11 +292,14 @@ robot computer.}
 \section{Limitations}
 The evaluation so far uses simulated data, failed episodes only, and one robot. The monitor
 runs in shadow mode: it reports, it does not intervene. The specification was written by
-hand from the description, and generating it is left to future work. Thresholds (45$^\circ$, 10\,cm
-push, 1\,s freshness) were set from the description before the first run, not tuned on the
-labels; whether they transfer to the real robot is open. Where the scheme leaves a field's
-meaning unstated (e.g.\ the order of the contact groups), the monitor uses only
-order-independent quantities.
+hand from the description, and generating it is left to future work. The spec's author had seen the label counts
+and signal ranges before writing it, and changed one rule (the first-message freshness
+window) after the first run. There is no held-out split, so the numbers are optimistic.
+Whether the thresholds (45$^\circ$, 10\,cm push, 1\,s freshness) transfer to the real
+robot is open. Where the scheme leaves a field's meaning unstated, the monitor avoids
+depending on it where it can (contact groups are counted, not identified). The bottle's
+tilt does depend on a quaternion layout inferred from the data and still awaiting the
+owner's confirmation.
 
 % =========================================================================
 \section{Conclusion}

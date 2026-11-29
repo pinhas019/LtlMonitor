@@ -48,6 +48,7 @@ def main():
     macros = [
         f"\\newcommand{{\\nEpisodes}}{{{len(rows)}}}",
         f"\\newcommand{{\\nCaught}}{{{caught}}}",
+        f"\\newcommand{{\\nMissed}}{{{len(rows) - caught}}}",
         f"\\newcommand{{\\nAgree}}{{{agree}}}",
         f"\\newcommand{{\\nRejects}}{{{len(rej)}}}",
         f"\\newcommand{{\\nRejectsPassed}}{{{rej_success}}}",
