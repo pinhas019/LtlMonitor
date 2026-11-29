@@ -262,7 +262,69 @@ def _fn_eq(to=None):
     return lambda v: v == to
 
 
+def _fn_index(i=0):
+    """One element of a JSON array field -- field paths stop at dicts."""
+    return lambda xs: None if xs is None or len(xs) <= i else xs[i]
+
+
+def _fn_count_above(above=0.0):
+    """How many entries of an array exceed `above` (e.g. contact groups in touch)."""
+    return lambda xs: None if xs is None else sum(1 for x in xs if x > above)
+
+
+def _fn_pose7_tilt():
+    """Tilt from vertical, in radians, of a pose array [x, y, z, qw, qx, qy, qz]:
+    the angle between the body z axis and world z, so yaw alone reads 0."""
+    def f(p):
+        if p is None or len(p) < 7:
+            return None
+        _qw, qx, qy = p[3], p[4], p[5]
+        return math.acos(max(-1.0, min(1.0, 1.0 - 2.0 * (qx * qx + qy * qy))))
+    return f
+
+
+class _First:
+    """The first value(s) an extractor saw, with the snapshot/restore/reset contract
+    Step._stateful expects. Cleared by AdapterSpec.reset(), i.e. once per episode."""
+
+    def __init__(self):
+        self.v = None
+
+    def snapshot(self):
+        return self.v
+
+    def restore(self, snapshot):
+        self.v = snapshot
+
+    def reset(self):
+        self.v = None
+
+
+def _fn_delta_from_first(axes=(0,)):
+    """Change since the first sample of an array field, over the entries in `axes`:
+    one axis -> v[a] - v0[a]; two -> planar distance. For quantities only meaningful
+    relative to where the episode started (an object's lift, how far it was pushed),
+    without knowing the scene."""
+    first = _First()
+    axes = tuple(axes)
+
+    def f(xs):
+        if xs is None or len(xs) <= max(axes):
+            return None
+        v = [xs[a] for a in axes]
+        if first.v is None:
+            first.v = v
+        d = [a - b for a, b in zip(v, first.v)]
+        return d[0] if len(d) == 1 else math.hypot(*d)
+    f.state = first
+    return f
+
+
 EXTRACTORS = {
+    "index": _fn_index,
+    "count_above": _fn_count_above,
+    "pose7_tilt": _fn_pose7_tilt,
+    "delta_from_first": _fn_delta_from_first,
     "quat_to_roll_pitch": _fn_quat_to_roll_pitch,
     "quat_to_yaw": _fn_quat_to_yaw,
     "planar_distance": _fn_planar_distance,
@@ -498,10 +560,11 @@ class Step:
         return {k: self._coerce(v) for k, v in zip(self.keys, vals)}
 
     def _stateful(self):
-        """This step's mutable extractor state, or None. Only `stuck_streak` has any
-        today; an extractor grows state by exposing an object with
-        snapshot/restore/reset, and everything below keeps working."""
-        return getattr(self.fn, "streak", None)
+        """This step's mutable extractor state, or None: `stuck_streak` exposes it as
+        `.streak`, `delta_from_first` as `.state`. An extractor grows state by exposing
+        an object with snapshot/restore/reset, and everything below keeps working."""
+        state = getattr(self.fn, "streak", None)
+        return state if state is not None else getattr(self.fn, "state", None)
 
     def snapshot(self):                                   # noqa: D102 - see Step._stateful
         state = self._stateful()

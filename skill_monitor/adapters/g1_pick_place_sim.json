@@ -1,0 +1,50 @@
+{
+  "name": "g1_pick_place_sim",
+  "doc": "Isaac Sim G1 bottle grasp, from its sensor scheme (specs/descriptions/g1_sim_sensors.json): a 50 Hz JSON state topic and the head camera. Derived from the scheme only.",
+  "tick_hz": 10.0,
+  "schema": [
+    {
+      "bottle_lift_m": {"doc": "Bottle height change since the first sample, metres (positive = up).", "default": 0.0},
+      "bottle_shift_m": {"doc": "Bottle planar displacement since the first sample, metres.", "default": 0.0},
+      "bottle_tilt_rad": {"doc": "Bottle tilt from vertical, radians (0 = standing).", "default": 0.0},
+      "contact_groups": {"doc": "Hand contact groups pressing harder than 0.3 N.", "default": 0},
+      "pelvis_z": {"doc": "Pelvis height in the world frame, metres.", "default": 0.78},
+      "gravity_z": {"doc": "z of the unit gravity vector in the pelvis frame; -1 when upright.", "default": -1.0},
+      "controller_mode": {"doc": "Active low-level controller.", "default": "controller"},
+      "vla_age_s": {"doc": "Age of the VLA action in use, seconds.", "default": 0.0},
+      "state_fresh": {"doc": "The state topic delivered a message within the freshness window. Set from the source clock, not from a field.", "default": false},
+      "camera_fresh": {"doc": "The camera delivered a frame within the freshness window. Set from the source clock, not from a field.", "default": false}
+    }
+  ],
+  "describe": ["bottle_lift_m", "bottle_tilt_rad", "contact_groups", "state_fresh"],
+  "sources": [
+    {
+      "id": "state",
+      "topic": "/g1/state",
+      "type": "std_msgs/msg/String",
+      "decode": "json",
+      "expected_hz": 50.0,
+      "max_age_s": 1.0,
+      "required": true,
+      "steps": [
+        {"key": "bottle_lift_m", "field": "bottle", "fn": "delta_from_first", "args": {"axes": [2]}, "round": 3, "aggregate": "min"},
+        {"key": "bottle_shift_m", "field": "bottle", "fn": "delta_from_first", "args": {"axes": [0, 1]}, "round": 3, "aggregate": "max"},
+        {"key": "bottle_tilt_rad", "field": "bottle", "fn": "pose7_tilt", "round": 3, "aggregate": "max"},
+        {"key": "contact_groups", "field": "contact_forces", "fn": "count_above", "args": {"above": 0.3}, "aggregate": "max"},
+        {"key": "pelvis_z", "field": "root", "fn": "index", "args": {"i": 2}, "round": 3, "aggregate": "min"},
+        {"key": "gravity_z", "field": "projected_gravity", "fn": "index", "args": {"i": 2}, "round": 3, "aggregate": "max"},
+        {"key": "controller_mode", "field": "controller_mode"},
+        {"key": "vla_age_s", "field": "vla_age_s", "round": 3, "aggregate": "max"}
+      ]
+    },
+    {
+      "id": "camera",
+      "topic": "/g1/head_camera/image_raw/compressed",
+      "type": "sensor_msgs/msg/CompressedImage",
+      "expected_hz": 5.0,
+      "max_age_s": 1.0,
+      "required": false,
+      "steps": []
+    }
+  ]
+}
