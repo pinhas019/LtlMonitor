@@ -34,4 +34,5 @@ python3 paper/experiments/make_tables.py
 
 - Pass 1 of 3 done (semantics, baseline, strict agreement, generated mode table).
 - Pass 2 of 3 done (bib verified, Related Work: STL/RTAMT, execution monitoring, FAIL-Detect, SAFE, ROSMonitoring 2.0). 
-- Pass 3 of 3 done (claims each hold without their TODO; offline replay and ground-truth caveats up front; baseline = clean duration gap, 102; exact/lenient agreement; terms defined; Luckcuck year = print year). Waiting on the user: title, contribution 3, a temporal property, the exact map, page budget.
+- Pass 3 of 3 done (claims each hold without their TODO; offline replay and ground-truth caveats up front; baseline = clean duration gap, 102; exact/lenient agreement; terms defined; Luckcuck year = print year).
+- User decisions after pass 3 (2026-11-30): keep the title and earn it by running E1; add a property with real temporal structure (e.g. `G(lifted -> (grasped U set_down))`) and rerun the 129; fix the engine so a stopped stack is one cause (first silent source as detail) instead of racing `camera_silent` vs `stack_silent`, then rerun; stop text passes and switch to experiments. Blocker: raw streams for the 93 successful episodes are not on this PC (only `Frames/rl_results_failed_20261111`).
