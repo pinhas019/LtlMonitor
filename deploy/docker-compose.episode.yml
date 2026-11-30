@@ -1,0 +1,61 @@
+# One recorded episode through the LIVE chain, watched in the browser console.
+#
+#   EPISODE=<ep dir under Frames/> docker compose -f deploy/docker-compose.episode.yml up
+#   open http://127.0.0.1:8080
+#   # replay another (or the same) episode without restarting the rest:
+#   EPISODE=... docker compose -f deploy/docker-compose.episode.yml run --rm player
+#
+#   player     publishes the episode on its RAW sensor topics (sim/episodes.py play)
+#   evaluator  subscribes them through adapters/g1_pick_place_sim.json
+#   monitor    Spot automata + phase machine over specs/formulas_g1_bottle_grab.json
+#   clock      the 10 Hz tick
+#   console    frontend/web.py: phases, automata, sensors, camera (raw echo)
+#
+# Isolated from the lab: its own ROS domain, and DDS kept on loopback. The live source
+# is mounted read-only over each image's COPY (as in docker-compose.dev.yml), so this
+# runs the checked-out code without a rebuild.
+
+x-ros: &ros
+  network_mode: host
+  ipc: host
+  environment: &ros-env
+    ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-77}"
+    ROS_LOCALHOST_ONLY: "1"
+    PYTHONUNBUFFERED: "1"
+  volumes: &src
+    - "../skill_monitor:/app/skill_monitor:ro"
+
+services:
+  clock:
+    <<: *ros
+    image: skill-monitor/clock:${TAG:-dev}
+    command: ["--rate", "10", "--source", "wall", "--no-http"]
+
+  evaluator:
+    <<: *ros
+    image: skill-monitor/evaluator:${TAG:-dev}
+    command: ["--adapter", "g1_pick_place_sim", "--stale-after", "1.0"]
+
+  monitor:
+    <<: *ros
+    image: skill-monitor/monitor:${TAG:-dev}
+    command: ["--formulas-file", "formulas_g1_bottle_grab.json", "--output-dir", "/tmp/monitor", "--passive"]
+
+  console:
+    <<: *ros
+    image: skill-monitor/gateway:${TAG:-dev}
+    entrypoint: ["/bin/bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -m skill_monitor.frontend.web --port ${CONSOLE_PORT:-8080}"]
+
+  player:
+    <<: *ros
+    image: skill-monitor/evaluator:${TAG:-dev}
+    entrypoint: ["/bin/bash", "-c", "[ -n \"$$EPISODE\" ] || { echo 'set EPISODE to an episode dir under Frames/'; exit 2; }; source /opt/ros/humble/setup.bash && exec python3 -m skill_monitor.sim.episodes play \"/episodes/$$EPISODE\""]
+    environment:
+      ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-77}"
+      ROS_LOCALHOST_ONLY: "1"
+      PYTHONUNBUFFERED: "1"
+      EPISODE: "${EPISODE:-}"
+    volumes:
+      - "../skill_monitor:/app/skill_monitor:ro"
+      - "../Frames:/episodes:ro"
+    depends_on: [evaluator, monitor]

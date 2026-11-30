@@ -175,7 +175,9 @@ same engine. The episodes are replayed as topics by `skill_monitor/sim/episodes.
 [black_box_episodes.md](black_box_episodes.md). The nav-only pins in
 `tests/test_adapter_spec.py` iterate `NAV_ADAPTERS` for this reason.
 
-That path does not use the services above. Episodes are evaluated in one process
+`deploy/docker-compose.episode.yml` runs one episode through the live services
+(player → evaluator → monitor → console). The batch path below does not use them.
+ Episodes are evaluated in one process
 inside the monitor image (`episodes eval`), which writes `results.csv` and per-tick traces.
 A stdlib page, `skill_monitor/sim/viewer.py`, serves them to a browser on the host. It
 is an offline viewer beside the P7 console, not part of it: the console renders a live

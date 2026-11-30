@@ -34,8 +34,9 @@ from skill_monitor.core import adapter_spec, spec_contract
 ADAPTER = "g1_pick_place_sim"
 SPEC = Path(__file__).resolve().parent.parent / "specs" / "formulas_g1_bottle_grab.json"
 #: The skill description says an episode runs 25 s and the stack publishes the whole
-#: time, so the monitor keeps ticking to 25 s even when the topics stop earlier.
-HORIZON_S = 25.0
+#: time, so the monitor keeps ticking to 25 s even when the topics stop earlier. Read
+#: from the spec's `horizon_success.at_s`.
+HORIZON_S = json.load(open(SPEC, encoding="utf-8"))["horizon_success"]["at_s"]
 FRESH_S = 1.0
 
 
@@ -139,7 +140,7 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
             trace.append({"t": round(t, 2), "sensor": sensor, "aps": aps, "status": statuses})
         k += 1
     faults = {n: t for n, t in first_violation.items() if n in failure_names}
-    held = bool(eval(spec["terminal_success"]["condition"], {"__builtins__": {}}, aps))
+    held = bool(eval(spec["horizon_success"]["condition"], {"__builtins__": {}}, aps))
     if faults:
         first = min(faults, key=faults.get)
         verdict, cause, t_detect = "FAILURE", first, faults[first]
@@ -265,23 +266,46 @@ def to_ros(sid: str, msg: dict, stamp):
 
 
 def play(ep_dir, rate=1.0):  # pragma: no cover - needs a ROS graph
-    """Publish an episode on the adapter's raw topics at recorded (sim) pace."""
+    """Publish an episode on the adapter's raw topics at recorded (sim) pace.
+
+    It also plays the part of the skill runner for a passive monitor: `reset` once every
+    topic has delivered its first message (the episode starts, all sources fresh --
+    the same start the in-process `run` gives), and `pause` at the 25 s horizon the
+    skill description states, so a recording that ends before then still goes quiet
+    in front of the monitor, and one that ran the full time does not."""
     import time
 
     import rclpy
+    from std_msgs.msg import String
+
+    from skill_monitor.core import api
     adapter = adapter_spec.load(ADAPTER)
+    topic = {s.id: s.topic for s in adapter.sources}
     rclpy.init()
     node = rclpy.create_node("episode_player")
-    topic = {s.id: s.topic for s in adapter.sources}
-    pubs = {}
+    cmd = node.create_publisher(String, api.COMMAND, 10)
+
+    def command(name):
+        cmd.publish(String(data=json.dumps(api.build_command(command=name))))
+        node.get_logger().info(f"{name} -> {api.COMMAND}")
+
+    pubs, started = {}, False
+    evts = events(ep_dir)
     start = time.monotonic()
-    for t, sid, msg in events(ep_dir):
+    for t, sid, msg in evts:
         time.sleep(max(0.0, t / rate - (time.monotonic() - start)))
         out = to_ros(sid, msg, node.get_clock().now().to_msg())
         if sid not in pubs:
             pubs[sid] = node.create_publisher(type(out), topic[sid], 10)
+            time.sleep(0.05)                          # let discovery match it
         pubs[sid].publish(out)
-    node.get_logger().info(f"episode played: {ep_dir}")
+        if not started and len(pubs) == len(topic):
+            command("reset")
+            started = True
+    node.get_logger().info(f"recording ended at {evts[-1][0]:.1f} s: {ep_dir}")
+    time.sleep(max(0.0, HORIZON_S / rate - (time.monotonic() - start)))
+    command("pause")
+    time.sleep(0.5)
     node.destroy_node()
     rclpy.shutdown()
 

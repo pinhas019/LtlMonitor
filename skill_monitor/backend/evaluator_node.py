@@ -143,7 +143,11 @@ class GenericClientNode(Node):
         # Everything environment-specific lives behind this one call.
         self.adapter.register_subscriptions(self)
 
-        self.timer = self.create_timer(1.0, self.evaluate_and_publish)
+        # At the descriptor's own rate: one evaluation per adapter tick, so the monitor
+        # steps at the rate the spec's timing bounds were written for. Hand-written
+        # adapters announce no rate and keep the old 1 Hz.
+        self.tick_hz = float(described["tick_hz"])
+        self.timer = self.create_timer(1.0 / self.tick_hz, self.evaluate_and_publish)
 
         self.get_logger().info(
             f"Generic client started (adapter={type(adapter).__name__}, "
@@ -307,6 +311,12 @@ class GenericClientNode(Node):
             return {}
 
     def evaluate_and_publish(self):
+        # First, and unconditionally: the adapter's window closes every tick whether or
+        # not anything is armed, or it grows without bound and the values never commit.
+        tick = getattr(self.adapter, "tick", None)
+        if callable(tick):
+            tick()
+
         # Before the idle check: the echo is an operator looking at a sensor, which is
         # not conditional on a spec being armed.
         #

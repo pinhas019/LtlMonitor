@@ -733,57 +733,31 @@ def test_a_ticked_state_never_warns_however_fast_the_topic():
     assert caught == [], [str(w.message) for w in caught]
 
 
-def test_nothing_in_the_declarative_adapter_drives_the_clock(monkeypatch):
-    """Pinning the live regression itself, so merging cannot make it invisible.
+def test_the_evaluator_tick_advances_the_declarative_observation(monkeypatch):
+    """The live regression this file used to pin is fixed: the evaluator's timer calls
+    `adapter.tick()` once per descriptor tick (evaluator_node.evaluate_and_publish), and
+    that is what closes the window. Through the real message path, not around it.
 
-    `DeclarativeAdapter._on_message` calls `update()` and nothing calls `tick()`, so
-    `get_sensor_eval()` returns the schema defaults for the life of the process. P3 is
-    the package that drives the clock; when it does, THIS test fails, and that failure
-    is the notification.
-
-    It asserts on the MECHANISM, not on the values. A test that feeds messages and
-    checks the values did not move still passes once a `tick()` method and a
-    `register_clock()` exist, because a unit test spins no node and starts no timer --
-    so the notification it was supposed to deliver would never arrive.
-    """
+    ponytail: the tick comes from the evaluator's own timer at `tick_hz`, not from the
+    clock's `/monitor/tick` -- P3's clock migration still owns that."""
     from skill_monitor.backend.adapters import declarative
 
-    source = inspect.getsource(declarative)
-    assert ".tick(" not in source, (
-        "declarative.py now calls tick(): P3 has landed. Replace this test with one "
-        "that asserts the observation DOES advance")
-
+    # Source text, not an import: the node needs rclpy, which this host does not have.
+    import pathlib
+    node_src = (pathlib.Path(declarative.__file__).parent.parent / "evaluator_node.py").read_text(
+        encoding="utf-8")
+    body = node_src.split("def evaluate_and_publish(self):", 1)[1].split("\n    def ", 1)[0]
+    assert "tick()" in body
     adapter = declarative.DeclarativeAdapter("real_g1")
-    assert not hasattr(adapter, "tick"), "the adapter grew a tick() -- see above"
-    assert not hasattr(adapter, "register_clock"), (
-        "the adapter grew a clock hook -- see above")
-
-    # Registering subscriptions must not create a timer either: a timer that calls
-    # nothing is how this ends up half-wired and looking finished.
-    subscriptions, timers = [], []
-
-    class _FakeNode:
-        def create_subscription(self, *a, **kw):
-            subscriptions.append(a)
-
-        def create_timer(self, *a, **kw):
-            timers.append(a)
-
-    # The message CLASS lookup is the only part of this path that needs ROS.
     monkeypatch.setattr(declarative, "_msg_class", lambda type_str: object)
-    adapter.register_subscriptions(_FakeNode())
-    assert len(subscriptions) == len(adapter.spec.sources), "sanity: it did subscribe"
-    assert timers == [], "a timer was created, but nothing calls tick()"
-
-    # ...and the consequence, through the real message path rather than around it.
     odom = next(s for s in adapter.spec.sources if s.id == "odom")
     before = adapter.get_sensor_eval()
     for _ in range(50):
         adapter._on_message(odom, _shipped_odom(pz=0.2, vx=1.25))
-
-    assert adapter.get_sensor_eval() == before, "something else is writing the values"
-    assert adapter.state.updates_since_tick == 50, (
-        "the window is where those 50 messages went, and it is not being closed")
+    assert adapter.get_sensor_eval() == before, "nothing commits before the tick"
+    adapter.tick()
+    assert adapter.state.updates_since_tick == 0
+    assert adapter.get_sensor_eval() != before, "the tick committed the window"
 
 
 # ---------------------------------------------------- within-message chaining

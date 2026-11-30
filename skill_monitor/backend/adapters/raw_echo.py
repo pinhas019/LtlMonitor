@@ -189,6 +189,38 @@ def looks_like_image(msg: Any) -> bool:
     return all(hasattr(msg, attr) for attr in _IMAGE_ATTRS)
 
 
+def looks_like_compressed_image(msg: Any) -> bool:
+    """sensor_msgs/CompressedImage: a `format` and the encoded bytes, no geometry."""
+    return hasattr(msg, "format") and hasattr(msg, "data") and not hasattr(msg, "width")
+
+
+def _compressed_summary(topic, msg, samples_this_tick, max_bytes):
+    """A JPEG/PNG frame passed through as it was encoded -- no decoder needed, so no
+    resize: a frame over the data-URI cap is reported, not shrunk.
+
+    ponytail: passthrough only. Downscaling (and any colour fix a scheme declares) needs
+    a decoder; add one here when the image gains one."""
+    fmt = str(getattr(msg, "format", "") or "").lower()
+    media = "jpeg" if ("jpeg" in fmt or "jpg" in fmt) else "png" if "png" in fmt else None
+    try:
+        data = bytes(msg.data or b"")
+    except (TypeError, ValueError):
+        data = b""
+    base = {"topic": topic, "samples_this_tick": samples_this_tick,
+            "source_encoding": fmt, "source_bytes": len(data)}
+    if media is None:
+        return base | {"kind": "image_unavailable",
+                       "reason": f"compressed format {fmt!r} is not jpeg or png"}
+    data_uri = f"data:image/{media};base64," + base64.b64encode(data).decode("ascii")
+    if len(data_uri) > max_bytes:
+        return base | {"kind": "image_unavailable",
+                       "reason": f"encoded frame is {len(data_uri)} bytes as a data URI, over "
+                                 f"the {max_bytes}-byte cap, and this echo has no decoder "
+                                 f"to shrink it"}
+    return base | {"kind": "image", "encoding": media, "data_uri": data_uri,
+                   "bytes": len(data)}
+
+
 def _image_summary(topic, msg, samples_this_tick, max_width, max_height, max_bytes):
     width = _as_int(msg.width)
     height = _as_int(msg.height)
@@ -282,6 +314,8 @@ def summarize(*, topic: str, msg: Any, samples_this_tick: int,
     if looks_like_image(msg):
         return _image_summary(topic, msg, samples_this_tick,
                               max_width, max_height, max_bytes)
+    if looks_like_compressed_image(msg):
+        return _compressed_summary(topic, msg, samples_this_tick, max_bytes)
     return {
         "kind": "fields",
         "topic": topic,
