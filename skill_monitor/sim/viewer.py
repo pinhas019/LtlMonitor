@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from skill_monitor.core import llm_prompt
 from skill_monitor.sim.episodes import trace_name
 
 PAGE = Path(__file__).resolve().parent / "viewer.html"
@@ -32,6 +33,44 @@ def inside(root: Path, rel: str) -> Path | None:
     """`root/rel` if it resolves to an existing file under root, else None."""
     p = (root / rel).resolve()
     return p if p.is_file() and p.is_relative_to(root.resolve()) else None
+
+
+def required_aps(spec: dict) -> set:
+    """The APs the live monitor asks the evaluator for: those its formulas, phases and
+    terminal conditions read (monitor_node.required_aps). Only these are ever sent."""
+    import re
+    text = " ".join(
+        [f["formula"] for f in spec.get("ltl_formulas", []) + spec.get("named_failure_modes", [])]
+        + [str(v) for p in spec.get("execution_phases", []) for k, v in p.items()
+           if k.endswith("condition") or k in ("invariant", "precondition")]
+        + [spec.get(k, {}).get("condition", "") for k in ("terminal_success", "terminal_failure")])
+    return set(re.findall(r"[A-Za-z_]\w*", text)) & set(spec["atomic_propositions"])
+
+
+def prompts(spec: dict, trace: dict, i: int) -> dict:
+    """What would go to a language model at tick `i`, built by core/llm_prompt."""
+    tk = trace["ticks"][i]
+    phase = (tk.get("phase") or {}).get("name") or "Idle"
+    needed = required_aps(spec)
+    text_aps = [ap for ap in llm_prompt.rule_less_aps(spec)
+                if ap in needed and ap not in spec.get("vision_aps", [])]
+    frame = next((f for t, f in reversed(trace["frames"]) if t <= tk["t"]),
+                 trace["frames"][0][1] if trace["frames"] else None)
+    vision_aps = spec.get("vision_aps", [])
+    return {
+        "tick": tk["t"], "phase": phase, "required_aps": sorted(needed),
+        "text": {"aps": text_aps, "prompt": llm_prompt.text_prompt(
+            skill=spec.get("skill_name", ""), description=spec.get("description", ""),
+            phase=phase, sensor_eval=tk["sensor"], llm_aps=text_aps,
+            ap_descriptions=spec["atomic_propositions"],
+            terminal_success=spec.get("terminal_success"),
+            terminal_failure=spec.get("terminal_failure")) if text_aps else None},
+        "vision": {"aps": vision_aps, "used_by_formulas": sorted(set(vision_aps) & needed),
+                   "frame": frame,
+                   "request": llm_prompt.vision_request(
+                       spec, phase, f"data:image/jpeg;base64,<{Path(frame).name if frame else 'no frame'}"
+                       f", R/B corrected, base64>", "<model: TODO(ask)>") if vision_aps else None},
+    }
 
 
 def make_handler(data: Path, results: Path, traces: Path):
@@ -58,6 +97,14 @@ def make_handler(data: Path, results: Path, traces: Path):
                 p = inside(traces, "monitor.json")
                 return self._send(p.read_bytes(), "application/json") if p \
                     else self._send(b"{}", "application/json")
+            if u.path == "/api/prompt":
+                p, ctx = inside(traces, trace_name(q.get("ep", ""))), inside(traces, "monitor.json")
+                if not (p and ctx):
+                    return self._send(b"no trace for that episode", "text/plain", 404)
+                trace = json.loads(p.read_text(encoding="utf-8"))
+                spec = json.loads(ctx.read_text(encoding="utf-8"))["spec"]
+                i = max(0, min(len(trace["ticks"]) - 1, int(q.get("i", "0"))))
+                return self._json(prompts(spec, trace, i))
             if u.path == "/api/trace":
                 p = inside(traces, trace_name(q.get("ep", "")))
                 return self._send(p.read_bytes(), "application/json") if p \

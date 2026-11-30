@@ -24,7 +24,7 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 
 | directory | what lives here | may import |
 |---|---|---|
-| `skill_monitor/core/` | **Logic.** Büchi automata, the phase machine (`phase_machine.py`, shared by the live monitor and the episode runner), the spec-contract oracle, guard/geometry helpers. No ROS, no Tk, no network. | stdlib, spot |
+| `skill_monitor/core/` | **Logic.** Büchi automata, the phase machine (`phase_machine.py`, shared by the live monitor and the episode runner), every prompt sent to a language model (`llm_prompt.py`), the spec-contract oracle, guard/geometry helpers. No ROS, no Tk, no network. | stdlib, spot |
 | `skill_monitor/backend/` | **ROS layer.** Monitor + evaluator nodes. | core |
 | `skill_monitor/backend/adapters/` | The declarative adapter (msg lookup + decoders) and the older hand-written ones. | core |
 | `skill_monitor/adapters/` | One JSON **descriptor per embodiment**: sensor schema + which topic field feeds which key. Data, not code. | — |

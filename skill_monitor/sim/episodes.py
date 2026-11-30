@@ -90,6 +90,8 @@ def ap_values(spec: dict, sensor: dict) -> dict:
     out = {}
     for ap, desc in spec["atomic_propositions"].items():
         rule = spec_contract.rule_of(desc)
+        if rule is None:            # a camera/LLM AP: not computed here (see core/llm_prompt)
+            continue
         out[ap] = bool(eval(rule, {"__builtins__": {}}, dict(sensor)))  # noqa: S307
     return out
 
@@ -117,7 +119,17 @@ def _rounded(v):
     return v
 
 
-def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None) -> dict:
+def make_combined(spec: dict):
+    """The product automaton of the whole spec -- every formula and failure mode in one
+    conjunction, as `monitor_node` builds and prints it at start-up (needs spot)."""
+    from skill_monitor.core.automata import LTLMonitor
+    fs = [f["formula"] for f in spec["ltl_formulas"]] + \
+         [m["formula"] for m in spec.get("named_failure_modes", [])]
+    return LTLMonitor(" && ".join(f"({f})" for f in fs), name="CombinedSkillSpec")
+
+
+def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None,
+        combined=None) -> dict:
     """Tick the monitor over one episode. `monitor.step(aps) -> {name: status}`.
 
     Per tick: fold the messages that arrived, close the adapter's window, evaluate the
@@ -125,8 +137,9 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
     one the live monitor steps). Phase faults count as failures, as they do live.
 
     `trace`, if a list, gets one row per tick: t, phase, verdict, sensor values, APs,
-    each formula's status and automaton state, and each raw topic's last message, age
-    and message count -- what the viewer draws."""
+    each formula's status and automaton state, the product automaton's state when
+    `combined` is given, and each raw topic's last message, age and message count --
+    what the viewer draws."""
     adapter = adapter or adapter_spec.load(ADAPTER)
     adapter.reset()
     state = adapter_spec.SensorState(adapter)
@@ -160,6 +173,8 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
         for name, status in statuses.items():
             if status == "VIOLATED":
                 first_violation.setdefault(name, round(t, 2))
+        if combined is not None:
+            combined.step(aps)
         phase, fault = phases.step(spec.get("execution_phases"), aps)
         if fault:
             phase_faults.setdefault(fault["name"], round(t, 2))
@@ -170,6 +185,8 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
             trace.append({
                 "t": round(t, 2), "sensor": sensor, "aps": aps, "status": statuses,
                 "automata": automata,
+                "combined": None if combined is None else
+                            {"state": combined.current_state, "status": combined.status.name},
                 "verdict": "VIOLATED" if violated else
                            "SATISFIED" if statuses and all(v == "ACCEPTED" for v in statuses.values())
                            else "UNDECIDED",
@@ -238,7 +255,7 @@ def trace_name(rel: str) -> str:
 SCHEME = SPEC.parent / "descriptions" / "g1_sim_sensors.json"
 
 
-def write_context(trace_dir, spec: dict, monitor) -> None:
+def write_context(trace_dir, spec: dict, monitor, combined=None) -> None:
     """`monitor.json` beside the traces: what every episode was judged against -- the
     spec, each formula's automaton graph (from Spot, when the monitor has one), the
     adapter and the sensor scheme. The viewer draws its Spec, Monitor and Topics panes
@@ -247,7 +264,9 @@ def write_context(trace_dir, spec: dict, monitor) -> None:
     adapter = adapter_spec.load(ADAPTER)
     Path(trace_dir).mkdir(parents=True, exist_ok=True)
     with open(Path(trace_dir) / "monitor.json", "w", encoding="utf-8") as f:
-        json.dump({"spec": spec, "automata": graphs, "adapter": adapter.manifest(),
+        json.dump({"spec": spec, "automata": graphs,
+                   "combined": combined.graph() if combined is not None else None,
+                   "adapter": adapter.manifest(),
                    "scheme": json.load(open(SCHEME, encoding="utf-8")),
                    "horizon_s": HORIZON_S, "fresh_s": FRESH_S}, f, indent=1, default=str)
 
@@ -258,13 +277,15 @@ def evaluate(root, out_csv=None, make=make_monitor, spec=None, trace_dir=None) -
     truth = labels(root)
     rows = []
     if trace_dir:
-        write_context(trace_dir, spec, make(spec))
+        write_context(trace_dir, spec, make(spec),
+                      make_combined(spec) if make is make_monitor else None)
     for ep in episode_dirs(root):
         rel = str(ep.relative_to(root))
         lab = truth.get(rel, {})
         evts = events(ep)
         trace = [] if trace_dir else None
-        res = run(evts, spec, make(spec), trace=trace)
+        res = run(evts, spec, make(spec), trace=trace,
+                  combined=make_combined(spec) if trace_dir and make is make_monitor else None)
         if trace_dir:
             Path(trace_dir).mkdir(parents=True, exist_ok=True)
             frames = [[t, str(Path(p["file"]).relative_to(root))]

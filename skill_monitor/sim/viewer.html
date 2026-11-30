@@ -97,7 +97,9 @@ h2 { font-size:13px; margin:16px 0 6px; } h2:first-child { margin-top:0; }
       <div class="card"><h3>Phase</h3><div id="m-phase"></div></div>
       <div class="card" style="flex:1"><h3>Faults so far</h3><div id="m-faults"></div></div>
     </div>
-    <h2>Automata <span class="note">one per formula and failure mode; filled = current state, shaded = visited this episode, double ring = accepting, square = sink</span></h2>
+    <h2>The whole spec as one automaton <span class="note">the product of every formula and failure mode, as the monitor builds it at start-up. Phase faults (timeouts, progress, invariants) are judged by the phase machine beside it, not by this automaton.</span></h2>
+    <div class="card aut" id="m-combined"></div>
+    <h2>Automata <span class="note">one per formula and failure mode; filled = current state, blue edge = the transition this tick took, shaded = visited this episode, double ring = accepting, square = sink</span></h2>
     <div class="grid" id="m-aut"></div>
   </div>
 
@@ -107,7 +109,9 @@ h2 { font-size:13px; margin:16px 0 6px; } h2:first-child { margin-top:0; }
     <h2>Withheld from the monitor</h2><div id="withheld" class="note"></div>
   </div>
 
-  <div class="tab" id="tab-spec" hidden><div id="spec"></div></div>
+  <div class="tab" id="tab-spec" hidden><div id="spec"></div>
+    <h2>Sent to a language model <span class="note">built by core/llm_prompt.py for this tick, the same builder the evaluator uses</span></h2>
+    <div id="prompts" class="note">pick an episode</div></div>
 </div></div>
 
 <script>
@@ -234,38 +238,76 @@ function renderMonitor(tk) {
     : `<span class="note">none yet</span>`;
   const visited = {};
   for (let j = 0; j <= k; j++) for (const [n, s] of Object.entries(trace.ticks[j].automata || {})) (visited[n] ||= new Set()).add(s);
+  const prevTk = trace.ticks[Math.max(0, k - 1)];
   const graphs = ctx.automata || [];
+  renderCombined(tk, prevTk);
   $("m-aut").innerHTML = graphs.length ? graphs.map((g) => `<div class="card aut">
       <div style="display:flex;justify-content:space-between;gap:8px"><b class="mono">${esc(g.name)}</b>${stat(tk.status[g.name] || "?")}</div>
-      <div class="note mono">${esc(g.formula)}</div>${autSvg(g, (tk.automata || {})[g.name], visited[g.name] || new Set())}</div>`).join("")
+      <div class="note mono">${esc(g.formula)}</div>${autSvg(g, (tk.automata || {})[g.name], visited[g.name] || new Set(),
+        k > 0 ? (prevTk.automata || {})[g.name] : null)}</div>`).join("")
     : `<div class="note">No automaton graphs in monitor.json (the run had no Spot monitor). Statuses: ${Object.entries(tk.status).map(([n, s]) => esc(n) + " " + stat(s)).join(" · ")}</div>`;
+}
+
+/* The product automaton: which state the monitor is in, the edge this tick's
+   observation took, and the APs that edge was decided on. */
+function renderCombined(tk, prevTk) {
+  const g = ctx.combined, c = tk.combined;
+  if (!g || !c) { $("m-combined").innerHTML = `<div class="note">No product automaton in this trace (re-run <code>episodes eval --traces</code> with Spot).</div>`; return; }
+  const seen = new Set();
+  for (let j = 0; j <= k; j++) if (trace.ticks[j].combined) seen.add(trace.ticks[j].combined.state);
+  const from = k > 0 && prevTk.combined ? prevTk.combined.state : null;
+  const taken = g.edges.filter((e) => e.from === (from ?? g.initial) && e.to === c.state).map((e) => e.label);
+  const st = g.states.find((x) => x.id === c.state) || {};
+  const aps = Object.entries(tk.aps).map(([a, v]) => `<span class="mono">${esc(a)}</span>=${pill(v)}`).join(" ");
+  $("m-combined").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b class="mono">${esc(g.name)}</b>${stat(c.status)}</div>
+    <div class="note mono">${esc(g.formula)}</div>
+    ${autSvg(g, c.state, seen, from)}
+    <table style="margin-top:6px"><tr><td class="k">evaluating</td><td>state <b>${c.state}</b>${st.accepting ? " (accepting)" : ""}${st.sink ? " (sink)" : ""}
+      ${from !== null ? ` · came from <b>${from}</b> along <span class="mono">${esc(taken.join(" | ") || "?")}</span>` : " · initial"}</td></tr>
+      <tr><td class="k">on these APs</td><td>${aps}</td></tr>
+      <tr><td class="k">next, from here</td><td class="mono">${g.edges.filter((e) => e.from === c.state).map((e) => `→ ${e.to} when ${esc(e.label)}`).join("<br>")}</td></tr></table>`;
 }
 
 /* One automaton as SVG: states in a row, self-loops above, forward edges straight
    (or arced over skipped states), backward edges arced below. Spot's edge labels as given. */
-function autSvg(g, cur, seen) {
-  const n = g.states.length, X = (i) => 50 + i * 150, Y = 80, R = 18, W = X(n - 1) + 60;
+function autSvg(g, cur, seen, prev = null) {
   const byPair = {};
   for (const e of g.edges) (byPair[e.from + ">" + e.to] ||= []).push(e.label);
-  const line = css("--mute");
-  let s = `<svg viewBox="0 0 ${W} 170" role="img" aria-label="automaton ${esc(g.name)}"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${line}"/></marker></defs>`;
+  const longest = Math.max(8, ...Object.values(byPair).map((l) => l.join(" | ").length));
+  const gap = Math.max(150, Math.min(520, longest * 6.8 + 30));
+  // Left to right in the order the states are reached from the initial one.
+  const order = [g.initial], pos = {};
+  for (let i = 0; i < order.length; i++)
+    for (const e of g.edges) if (e.from === order[i] && !order.includes(e.to)) order.push(e.to);
+  for (const st of g.states) if (!order.includes(st.id)) order.push(st.id);
+  order.forEach((id, i) => pos[id] = i);
+  // A self-loop's label is centred on its state, so the margins must hold half the longest.
+  const M = Math.max(60, longest * 3.4 + 10);
+  const n = g.states.length, P = (id) => M + pos[id] * gap, Y = 80, R = 18, W = 2 * M + (n - 1) * gap;
+  let s = `<svg viewBox="0 0 ${W} 200" role="img" aria-label="automaton ${esc(g.name)}"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${css("--mute")}"/></marker></defs>`;
+  const wide = Math.max(1, ...Object.values(byPair).map((l) => l.join(" | ").length)) > 22;
   for (const [key, labels] of Object.entries(byPair)) {
     const [a, b] = key.split(">").map(Number), lab = esc(labels.join(" | "));
+    const hot = prev !== null && prev !== undefined && a === prev && b === cur;
+    const line = hot ? css("--cur") : css("--mute"), sw = hot ? 3 : 1;
     if (a === b) {
-      s += `<path d="M${X(a) - 8},${Y - R + 2} C${X(a) - 30},${Y - 70} ${X(a) + 30},${Y - 70} ${X(a) + 8},${Y - R + 2}" fill="none" stroke="${line}" marker-end="url(#ah)"/>`
-        + `<text x="${X(a)}" y="${Y - 58}" text-anchor="middle">${lab}</text>`;
-    } else if (b === a + 1) {
-      s += `<line x1="${X(a) + R}" y1="${Y}" x2="${X(b) - R}" y2="${Y}" stroke="${line}" marker-end="url(#ah)"/>`
-        + `<text x="${(X(a) + X(b)) / 2}" y="${Y - 6}" text-anchor="middle">${lab}</text>`;
+      s += `<path d="M${P(a) - 8},${Y - R + 2} C${P(a) - 30},${Y - 70} ${P(a) + 30},${Y - 70} ${P(a) + 8},${Y - R + 2}" fill="none" stroke="${line}" stroke-width="${sw}" marker-end="url(#ah)"/>`
+        + `<text x="${P(a)}" y="${Y - 58}" text-anchor="middle">${lab}</text>`;
+    } else if (pos[b] === pos[a] + 1) {
+      s += `<line x1="${P(a) + R}" y1="${Y}" x2="${P(b) - R}" y2="${Y}" stroke="${line}" stroke-width="${sw}" marker-end="url(#ah)"/>`
+        + `<text x="${(P(a) + P(b)) / 2}" y="${Y - 6}" text-anchor="middle">${lab}</text>`;
     } else {
-      const down = b < a ? 1 : -1, mx = (X(a) + X(b)) / 2, dy = 40 + 15 * Math.abs(b - a);
-      s += `<path d="M${X(a)},${Y + down * R} Q${mx},${Y + down * dy * 1.6} ${X(b)},${Y + down * R}" fill="none" stroke="${line}" marker-end="url(#ah)"/>`
+      // every non-adjacent edge below the row, backward ones deeper than forward ones
+      const span = Math.abs(pos[b] - pos[a]), down = 1, mx = (P(a) + P(b)) / 2,
+            dy = 28 + 14 * span + (pos[b] < pos[a] ? 22 : 0);
+      s += `<path d="M${P(a)},${Y + down * R} Q${mx},${Y + down * dy * 1.6} ${P(b)},${Y + down * R}" fill="none" stroke="${line}" stroke-width="${sw}" marker-end="url(#ah)"/>`
         + `<text x="${mx}" y="${Y + down * (dy * 0.8 + 6)}" text-anchor="middle">${lab}</text>`;
     }
   }
-  s += `<line x1="${X(g.initial) - R - 26}" y1="${Y}" x2="${X(g.initial) - R}" y2="${Y}" stroke="${line}" marker-end="url(#ah)"/>`;
+  s += `<line x1="${P(g.initial) - R - 26}" y1="${Y}" x2="${P(g.initial) - R}" y2="${Y}" stroke="${css("--mute")}" marker-end="url(#ah)"/>`;
   for (const st of g.states) {
-    const x = X(st.id), fill = st.id === cur ? css("--cur") : seen.has(st.id) ? css("--seen") : css("--panel");
+    const x = P(st.id), fill = st.id === cur ? css("--cur") : seen.has(st.id) ? css("--seen") : css("--panel");
     const stroke = st.sink && !st.accepting ? css("--bad") : css("--fg");
     s += st.sink ? `<rect x="${x - R}" y="${Y - R}" width="${2 * R}" height="${2 * R}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`
                  : `<circle cx="${x}" cy="${Y}" r="${R}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
@@ -330,8 +372,33 @@ function renderSpec() {
       `<tr><td class="k">${esc(n)}</td><td>${esc(typeof v === "string" ? v : v.doc || "")}</td><td data-key="${esc(n)}"></td></tr>`).join("")}</table>`;
 }
 
+let promptAsk = 0;
+async function renderPrompts() {
+  const ask = ++promptAsk;
+  const r = await fetch(`/api/prompt?ep=${encodeURIComponent(trace.episode)}&i=${k}`);
+  if (ask !== promptAsk) return;                       // a newer tick was asked for meanwhile
+  if (!r.ok) { $("prompts").textContent = await r.text(); return; }
+  const p = await r.json(), v = p.vision || {};
+  const vnote = (v.used_by_formulas || []).length ? "" :
+    "Not sent: no formula, phase or terminal reads these APs yet, and no vision model is wired in. This is the request a frame would carry once one is.";
+  $("prompts").innerHTML = `
+    <div class="card" style="margin-bottom:10px"><h3>Text model · APs without a rule that the monitor needs</h3>
+      ${p.text.prompt ? `<pre style="max-height:none">${esc(p.text.prompt)}</pre>`
+        : `<div>Nothing is sent: every AP the monitor needs now (<span class="mono">${esc(p.required_aps.join(", "))}</span>) has a rule and is computed from sensor values.</div>`}</div>
+    <div class="card"><h3>Vision model · camera APs (${esc((v.aps || []).join(", "))}) · frame ${esc(v.frame ? v.frame.split("/").pop() : "none")} · phase ${esc(p.phase)}</h3>
+      <div class="note" style="margin-bottom:6px">${esc(vnote)}</div>
+      ${v.request ? `<b>Instruction</b><pre style="max-height:none">${esc(v.request.messages[1].content[0].text)}</pre>
+      <b>Answer schema</b> <span class="note">each AP true / false / cannot_tell; cannot_tell = unknown, never a guess</span>
+      <pre>${esc(JSON.stringify(v.request.response_format.json_schema.schema, null, 2))}</pre>
+      <details><summary class="note">full request body</summary><pre style="max-height:none">${esc(JSON.stringify(v.request, null, 2))}</pre></details>` : "no camera APs in this spec"}</div>`;
+}
+
 function renderSpecValues(tk) {
-  document.querySelectorAll("#spec [data-ap]").forEach((td) => td.innerHTML = pill(tk.aps[td.dataset.ap]));
+  renderPrompts();
+  const vis = new Set((ctx.spec || {}).vision_aps || []);
+  document.querySelectorAll("#spec [data-ap]").forEach((td) => td.innerHTML = td.dataset.ap in tk.aps
+    ? pill(tk.aps[td.dataset.ap])
+    : `<span class="note">${vis.has(td.dataset.ap) ? "camera · not evaluated yet" : "no rule · not evaluated"}</span>`);
   document.querySelectorAll("#spec [data-st]").forEach((td) => td.innerHTML = stat(tk.status[td.dataset.st] || "?"));
   document.querySelectorAll("#spec [data-key]").forEach((td) => { const v = tk.sensor[td.dataset.key]; td.innerHTML = typeof v === "boolean" ? pill(v) : esc(fmt(v ?? "—")); });
 }

@@ -22,6 +22,9 @@ the camera: classic vision + a VLM over the OpenAI API (prompt generated from th
 structured JSON answer). Dashboard = the existing live console (`frontend/web.py`).
 Enforced by `raw_messages()` in `sim/episodes.py` and tests in `tests/test_g1_bottle_grab.py`.
 The 121/129 numbers (and the paper's tables) used the bottle pose: superseded.
+Viewer also shows the product automaton (CombinedSkillSpec) per tick with the taken edge,
+and the LLM texts (core/llm_prompt.py: evaluator text prompt moved there, byte-identical;
+vision request + JSON schema generated from spec `vision_aps`, NOT sent -- needs key+model).
 Viewer :8092 shows per episode: verdict + phase per tick, Spot automata with current state,
 raw topics (last message, age, rate), spec with live values. Phase machine moved to
 `core/phase_machine.py` (one implementation, live + offline). Raw-topic result: 121/129, falls

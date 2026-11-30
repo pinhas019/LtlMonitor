@@ -28,7 +28,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 import skill_monitor.core.spec_contract as spec_contract
-from skill_monitor.core import adapter_spec, api
+from skill_monitor.core import adapter_spec, api, llm_prompt
 from std_msgs.msg import String
 
 from skill_monitor.backend.adapters.base import SensorAdapter
@@ -439,31 +439,11 @@ class GenericClientNode(Node):
 
         llm_evals: dict[str, bool] = {}
         if llm_aps:
-            terminal_section = ""
-            if terminal_success.get("description") or terminal_failure.get("description"):
-                terminal_section = (
-                    f"\nTerminal conditions:\n"
-                    f"  SUCCESS when: {terminal_success.get('description','N/A')}\n"
-                    f"  FAILURE when: {terminal_failure.get('description','N/A')}\n"
-                )
-            ap_lines = "\n".join(
-                f'  "{ap}": {ap_descriptions.get(ap,"No description.")}' for ap in llm_aps
-            )
-            sensor_lines = "\n".join(f"  {k} = {v}" for k, v in sensor_eval.items())
-            prompt = f"""You are evaluating atomic propositions for a robot skill monitor.
-
-Skill: {skill} — {state_desc.get("description","")}
-Phase: {phase}
-{terminal_section}
-Current sensor readings:
-{sensor_lines}
-
-Evaluate each proposition to true or false using the sensor values above.
-
-{ap_lines}
-
-Reply with ONLY a JSON object. No markdown, no explanation.
-"""
+            # One builder for this text, shared with the episode viewer (core/llm_prompt).
+            prompt = llm_prompt.text_prompt(
+                skill=skill, description=state_desc.get("description", ""), phase=phase,
+                sensor_eval=sensor_eval, llm_aps=llm_aps, ap_descriptions=ap_descriptions,
+                terminal_success=terminal_success, terminal_failure=terminal_failure)
             raw = self._query_llm(prompt)
             llm_evals = {ap: bool(raw.get(ap, False)) for ap in llm_aps} if raw else {}
 
