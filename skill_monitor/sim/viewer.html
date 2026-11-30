@@ -31,8 +31,7 @@ body { margin:0; font:13px/1.4 system-ui,sans-serif; background:var(--bg); color
 .card h3 { margin:0 0 4px; font-size:11px; text-transform:uppercase; color:var(--mute); letter-spacing:.04em; }
 .note { color:var(--mute); font-size:11px; }
 #top { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
-#frame { width:320px; aspect-ratio:4/3; background:var(--off); border-radius:6px; object-fit:contain;
-         filter:url(#swapRB); }
+#frame { width:320px; aspect-ratio:4/3; background:var(--off); border-radius:6px; display:block; }
 #controls { display:flex; gap:8px; align-items:center; margin:8px 0; }
 #t { flex:1; } #tlabel { font-family:ui-monospace,monospace; min-width:70px; }
 button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 10px; cursor:pointer; }
@@ -43,9 +42,6 @@ td { padding:1px 8px 1px 0; } td.k { color:var(--mute); }
 </style>
 </head>
 <body>
-<!-- The recorded JPEGs have R and B swapped; this filter swaps them back on display. -->
-<svg width="0" height="0" style="position:absolute"><filter id="swapRB">
-  <feColorMatrix type="matrix" values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter></svg>
 
 <div id="list">
   <div id="filters">
@@ -65,7 +61,7 @@ td { padding:1px 8px 1px 0; } td.k { color:var(--mute); }
       <div class="note">joined after the run; the monitor never sees it</div></div>
   </div>
   <div id="top">
-    <div><img id="frame" alt="head camera">
+    <div><canvas id="frame" width="320" height="240" aria-label="head camera"></canvas>
       <div class="note">head camera, colours corrected on display; <span id="fnote"></span></div></div>
     <div class="card" style="flex:1;min-width:260px"><h3>At this tick</h3><table id="now"></table></div>
   </div>
@@ -131,8 +127,8 @@ async function open(ep, el, t0 = 0) {
   stop(); seek(trace.ticks.findIndex((x) => x.t >= t0));
 }
 
-function frameAt(t) {   // last frame at or before t
-  let best = null;
+function frameAt(t) {   // last frame at or before t (the first one before any has arrived)
+  let best = trace.frames.length ? trace.frames[0][1] : null;
   for (const [ft, f] of trace.frames) { if (ft <= t) best = f; else break; }
   return best;
 }
@@ -142,12 +138,31 @@ function seek(i) {
   const tk = trace.ticks[k];
   $("t").value = k; $("tlabel").textContent = tk.t.toFixed(1) + " s";
   const f = frameAt(tk.t);
-  if (f && $("frame").dataset.f !== f) { $("frame").src = "/frame?f=" + encodeURIComponent(f); $("frame").dataset.f = f; }
-  if (!f) { $("frame").removeAttribute("src"); delete $("frame").dataset.f; }
+  showFrame(f);
   const bad = Object.entries(tk.status).filter(([, s]) => s === "VIOLATED").map(([n]) => n);
   $("now").innerHTML = Object.entries(tk.sensor).map(([n, v]) => `<tr><td class="k">${esc(n)}</td><td>${esc(fmt(v))}</td></tr>`).join("")
     + `<tr><td class="k">violated</td><td class="${bad.length ? "F" : ""}">${esc(bad.join(", ") || "none")}</td></tr>`;
   draw();
+}
+
+// The recorded JPEGs have R and B swapped: decode, swap the two channels, draw.
+let shown = null;
+function showFrame(f) {
+  if (f === shown) return;
+  shown = f;
+  const c = $("frame"), g = c.getContext("2d");
+  if (!f) { g.clearRect(0, 0, c.width, c.height); return; }
+  const img = new Image();
+  img.onload = () => {
+    if (shown !== f) return;                       // a newer frame was asked for meanwhile
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+    for (let i = 0; i < px.length; i += 4) { const r = px[i]; px[i] = px[i + 2]; px[i + 2] = r; }
+    g.putImageData(d, 0, 0);
+  };
+  img.onerror = () => { $("fnote").textContent = "frame failed to load: " + f; };
+  img.src = "/frame?f=" + encodeURIComponent(f);
 }
 
 function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶"; }

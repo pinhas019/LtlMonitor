@@ -126,8 +126,8 @@ per episode (about 200 kB each, 27 MB for 129).
 - **Top:** the monitor's verdict next to the dataset label. The label is marked as joined
   after the run, because the monitor never sees it.
 - **Camera:** the head-camera frame at the current tick. The recorded JPEGs have R and B
-  swapped; an SVG colour-matrix filter swaps them back on display, and the files are
-  untouched.
+  swapped; the page decodes each frame onto a canvas and swaps the two channels there
+  (the files are untouched). Before any frame has arrived it shows the first one.
 - **At this tick:** every sensor value the adapter produced, and the formulas violated
   so far.
 - **Timeline:** lift, tilt, contact groups and shift as lines. Below them, every AP
