@@ -176,6 +176,27 @@ docker compose -p smep -f deploy/docker-compose.episode.yml down      # when don
   - The evaluator ran at a fixed 1 Hz. It now runs at the descriptor's `tick_hz`; the
     navigation descriptors declare none, so they keep 1 Hz.
 
+## Camera APs and the vision prompt (built, not yet sent)
+
+The spec lists four camera APs, written from the skill description: `bottle_visible`,
+`bottle_upright`, `bottle_in_hand` and `bottle_lifted` (`vision_aps`). They have no rule,
+so nothing computes them from sensors; no formula reads them yet, so the live monitor
+never asks for them.
+
+`core/llm_prompt.py` generates the request from the spec:
+- the skill context and the current phase
+- one line per AP, using the AP's own description
+- the head-camera frame
+- a strict JSON schema: each AP must be `"true"`, `"false"` or `"cannot_tell"`
+  (`cannot_tell` makes the AP unknown and is never a guess)
+
+`parse_vision_answer` maps the reply back to values plus unknown APs.
+
+**Not sent yet:** no vision model is called anywhere in the repo. Calling one needs
+`OPENAI_API_KEY` and a model choice from the operator. The request body follows Chat
+Completions structured outputs and must be checked against the current API reference
+before the first call.
+
 ## The viewer: every episode, with the monitor, its verdicts, topics and spec
 
 ```bash
@@ -205,9 +226,17 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
   - The verdict and phase at this tick, with the step count against its bound and the
     progress misses.
   - The faults so far.
-  - Every formula's Büchi automaton, drawn from Spot's graph: the current state is
-    filled, visited states are shaded, accepting states have a double ring and sinks
-    are squares.
+  - **The whole spec as one automaton:** Spot's product of every formula and failure
+    mode, the same one `monitor_node` builds at start-up (`CombinedSkillSpec`). It is
+    stepped on every tick. The page shows:
+    - the state being evaluated
+    - the edge this tick's APs took (in blue) and the state it came from
+    - the AP values it was decided on
+    - the edges out of the current state
+    Phase faults come from the phase machine beside it, not from this automaton.
+  - Every formula's own automaton, drawn the same way: the current state is filled, the
+    transition taken this tick is blue, visited states are shaded, accepting states
+    have a double ring and sinks are squares.
 - **Topics:**
   - Each raw topic with its type, expected rate, messages this tick and in total, and
     the age of its last message (red past the freshness window).
@@ -217,6 +246,13 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
   - The skill, its APs (rule, meaning and value now), properties and failure modes
     (status now), execution phases and end-of-episode conditions.
   - The adapter's keys, with their values now.
+  - **Sent to a language model:** both texts for this tick, rendered by
+    `core/llm_prompt.py`, the builder the evaluator itself calls.
+    - *Text model:* the evaluator's prompt for APs without a rule that the monitor needs.
+      Today there are none, and the page says so.
+    - *Vision model:* the instruction, the answer schema and the full request body for
+      the camera APs (`vision_aps` in the spec). It includes the current phase and names
+      the frame.
 - **Deep link:** `#ep=<path>&t=<s>&tab=<overview|monitor|topics|spec>`. The URL follows
   the page, so it can be pasted to someone.
 

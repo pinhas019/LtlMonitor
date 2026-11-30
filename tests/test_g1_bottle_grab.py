@@ -117,14 +117,33 @@ def test_no_ground_truth_or_stack_output_reaches_a_topic(tmp_path):
     assert {e[1] for e in evts} == {s.id for s in adapter_spec.load(episodes.ADAPTER).sources}
 
 
-def test_adapter_and_spec_name_no_forbidden_field():
-    raw = json.dumps(json.load(open(adapter_spec.skill_monitor.adapters_dir()
-                                    / f"{episodes.ADAPTER}.json", encoding="utf-8")))
-    spec = json.dumps(SPEC["atomic_propositions"])
-    for word in FORBIDDEN:
-        assert f'"{word}"' not in raw and f"{word} " not in spec, word
+def test_adapter_and_spec_read_no_forbidden_field():
+    """What is READ, not what is mentioned: the adapter's field paths and the spec's
+    rules. A camera AP may talk about the bottle -- it is answered from the image."""
+    import re
+    adapter = adapter_spec.load(episodes.ADAPTER)
+    fields = {step.field.split(".")[0] for src in adapter.sources for step in src.steps if step.field}
+    rules = " ".join(spec_contract.rule_of(d) or "" for d in SPEC["atomic_propositions"].values())
+    names = set(re.findall(r"[A-Za-z_]+", rules)) | fields
+    assert not names & set(FORBIDDEN), names & set(FORBIDDEN)
     assert set(SCHEME["withheld"]) >= set(FORBIDDEN)
     assert not set(SCHEME["withheld"]) & {t["topic"] for t in SCHEME["topics"]}
+
+
+def test_camera_aps_are_prompted_never_computed_from_sensors():
+    from skill_monitor.core import llm_prompt
+    assert llm_prompt.rule_less_aps(SPEC) == SPEC["vision_aps"]
+    assert not set(SPEC["vision_aps"]) & set(episodes.ap_values(SPEC, {
+        k: 0 for k in adapter_spec.load(episodes.ADAPTER).keys()}))
+    req = llm_prompt.vision_request(SPEC, "Hold", "data:image/jpeg;base64,AAAA", "m")
+    schema = req["response_format"]["json_schema"]["schema"]
+    assert schema["required"] == SPEC["vision_aps"] and not schema["additionalProperties"]
+    text = req["messages"][1]["content"][0]["text"]
+    assert all(SPEC["atomic_propositions"][ap] in text for ap in SPEC["vision_aps"])
+    assert llm_prompt.parse_vision_answer(
+        {"bottle_visible": "true", "bottle_upright": "cannot_tell", "bottle_in_hand": "no"},
+        SPEC["vision_aps"]) == ({"bottle_visible": True},
+                                ["bottle_upright", "bottle_in_hand", "bottle_lifted"])
 
 
 def test_held_grasp_is_success(tmp_path):
@@ -199,3 +218,17 @@ def test_live_adapter_writes_the_same_freshness_keys():
     assert v["imu_fresh"] is True and v["camera_fresh"] is False and v["gravity_z"] == -0.5
     now[0] += 2.0
     assert a.get_sensor_eval()["imu_fresh"] is False
+
+
+def test_viewer_prompts_say_what_would_be_sent(tmp_path):
+    from skill_monitor.sim import viewer
+    trace = []
+    episodes.run(episodes.events(_episode(tmp_path, seconds=2.0, grasp_at=1.0)), SPEC,
+                 GOnly(SPEC), trace=trace)
+    frames = [[0.0, "ep/frames/000000.jpg"], [1.0, "ep/frames/000005.jpg"]]
+    p = viewer.prompts(SPEC, {"ticks": trace, "frames": frames}, 15)
+    assert p["text"]["prompt"] is None                     # every needed AP has a rule
+    assert set(p["required_aps"]) == {"grasped", "upright", "proprio_live", "camera_live"}
+    assert p["vision"]["frame"].endswith("000005.jpg") and p["vision"]["used_by_formulas"] == []
+    assert "Current phase (from the robot's own monitor): Hold" in \
+        p["vision"]["request"]["messages"][1]["content"][0]["text"]

@@ -1,11 +1,15 @@
 {
   "skill_name": "G1BottleGrab",
-  "description": "Hand-written from specs/descriptions/g1_bottle_grab.md over the keys of adapters/g1_pick_place_sim.json (itself derived from specs/descriptions/g1_sim_sensors.json). RAW SENSOR TOPICS ONLY: the bottle is not observed yet -- camera perception (classic vision + a vision-language model) is the next milestone, and until it lands this spec can say whether the hand holds something, whether the robot stands and whether the sensors deliver, and nothing about where the bottle is.",
+  "description": "Hand-written from specs/descriptions/g1_bottle_grab.md over the keys of adapters/g1_pick_place_sim.json (itself derived from specs/descriptions/g1_sim_sensors.json). RAW SENSOR TOPICS ONLY: the bottle is not observed yet -- camera perception (classic vision + a vision-language model) is the next milestone, and until it is wired in, this spec can say whether the hand holds something, whether the robot stands and whether the sensors deliver, and nothing about where the bottle is.",
   "atomic_propositions": {
     "grasped": "True when contact_groups >= 2. At least two hand contact sensors read more than 0.3 N: the hand is pressing on something.",
     "upright": "True when pelvis_z > 0.5 and gravity_z < -0.8. The robot stands: pelvis above 0.5 m (odometry) and less than about 37 deg of tilt (IMU).",
     "proprio_live": "True when joints_fresh and hands_fresh and imu_fresh and odom_fresh and contacts_fresh. Every proprioceptive sensor topic is still delivering.",
-    "camera_live": "True when camera_fresh == True. The head camera is still delivering."
+    "camera_live": "True when camera_fresh == True. The head camera is still delivering.",
+    "bottle_visible": "Seen in the head camera: the bottle is visible in the frame, even partly.",
+    "bottle_upright": "Seen in the head camera: the bottle stands upright, within about 45 degrees of vertical, whether on the table or in the hand.",
+    "bottle_in_hand": "Seen in the head camera: the robot's hand is holding the bottle, fingers closed around it.",
+    "bottle_lifted": "Seen in the head camera: the bottle is clearly above the table surface, not touching it."
   },
   "ltl_formulas": [
     {
@@ -75,5 +79,12 @@
     "at_s": 25.0,
     "condition": "grasped",
     "description": "The skill description's episode ends at 25 s. Success: no failure mode fired and the hand still grasps then. (Weak until the camera says it is the bottle and it is up.)"
-  }
+  },
+  "vision_aps": [
+    "bottle_visible",
+    "bottle_upright",
+    "bottle_in_hand",
+    "bottle_lifted"
+  ],
+  "vision_context": "A G1 humanoid stands at a table with one bottle on it. It reaches for the bottle, grasps it, lifts it at least 10 cm and holds it up until the episode ends. The bottle must not be knocked over, pushed away or dropped."
 }
