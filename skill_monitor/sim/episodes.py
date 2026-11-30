@@ -253,6 +253,8 @@ def trace_name(rel: str) -> str:
 
 
 SCHEME = SPEC.parent / "descriptions" / "g1_sim_sensors.json"
+# The skill owner's text the spec was written from (by hand here; describer/ generates).
+DESCRIPTION = SPEC.parent / "descriptions" / "g1_bottle_grab.md"
 
 
 def write_context(trace_dir, spec: dict, monitor, combined=None) -> None:

@@ -73,6 +73,20 @@ def prompts(spec: dict, trace: dict, i: int) -> dict:
     }
 
 
+def spec_prompt(adapter: dict) -> dict:
+    """The prompt that GENERATES a spec (its APs, formulas, phases) from the skill
+    description and the adapter's keys: describer/generate_formulas.formulas_prompt,
+    exactly as `skill-monitor-generate` sends it."""
+    from skill_monitor.describer import generate_formulas
+    from skill_monitor.sim.episodes import DESCRIPTION
+    desc = DESCRIPTION.read_text(encoding="utf-8")
+    schema = adapter.get("schema", {})
+    return {"description_file": str(DESCRIPTION.relative_to(DESCRIPTION.parents[3])),
+            "schema_keys": sorted(schema),
+            "prompt": generate_formulas.formulas_prompt(desc, schema),
+            "repair": generate_formulas.REPAIR_PROMPT}
+
+
 def make_handler(data: Path, results: Path, traces: Path):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, body: bytes, ctype: str, code: int = 200):
@@ -105,6 +119,10 @@ def make_handler(data: Path, results: Path, traces: Path):
                 spec = json.loads(ctx.read_text(encoding="utf-8"))["spec"]
                 i = max(0, min(len(trace["ticks"]) - 1, int(q.get("i", "0"))))
                 return self._json(prompts(spec, trace, i))
+            if u.path == "/api/spec_prompt":
+                ctx = inside(traces, "monitor.json")
+                adapter = json.loads(ctx.read_text(encoding="utf-8")).get("adapter", {}) if ctx else {}
+                return self._json(spec_prompt(adapter))
             if u.path == "/api/trace":
                 p = inside(traces, trace_name(q.get("ep", "")))
                 return self._send(p.read_bytes(), "application/json") if p \

@@ -110,6 +110,8 @@ h2 { font-size:13px; margin:16px 0 6px; } h2:first-child { margin-top:0; }
   </div>
 
   <div class="tab" id="tab-spec" hidden><div id="spec"></div>
+    <h2>Prompt that generates the spec <span class="note">describer/generate_formulas.py: the skill description + the adapter's keys in, APs, formulas and phases out</span></h2>
+    <div id="spec-prompt" class="note">loading…</div>
     <h2>Sent to a language model <span class="note">built by core/llm_prompt.py for this tick, the same builder the evaluator uses</span></h2>
     <div id="prompts" class="note">pick an episode</div></div>
 </div></div>
@@ -406,6 +408,22 @@ function renderSpec() {
       `<tr><td class="k">${esc(n)}</td><td>${esc(typeof v === "string" ? v : v.doc || "")}</td><td data-key="${esc(n)}"></td></tr>`).join("")}</table>`;
 }
 
+/* Per dataset, not per tick: fetched once. */
+async function renderSpecPrompt() {
+  if (renderSpecPrompt.done) return;
+  const r = await fetch("/api/spec_prompt");
+  if (!r.ok) { $("spec-prompt").textContent = await r.text(); return; }
+  const p = await r.json(); renderSpecPrompt.done = true;
+  $("spec-prompt").innerHTML = `<div class="card" style="margin-bottom:10px">
+    <div class="note" style="margin-bottom:6px">Built from <span class="mono">${esc(p.description_file)}</span> and the adapter keys
+      <span class="mono">${esc(p.schema_keys.join(", "))}</span>. The spec on this page was written by hand from the same description
+      (spec generation is evaluated separately); this is what the generator sends for it. Its rule 1 demands a sensor rule on every AP,
+      so the camera APs above are added by hand.</div>
+    <pre style="max-height:none">${esc(p.prompt)}</pre>
+    <details><summary class="note">repair prompt, sent back with the mechanical check's problems when the reply does not validate</summary>
+      <pre style="max-height:none">${esc(p.repair)}</pre></details></div>`;
+}
+
 let promptAsk = 0;
 async function renderPrompts() {
   const ask = ++promptAsk;
@@ -428,6 +446,7 @@ async function renderPrompts() {
 }
 
 function renderSpecValues(tk) {
+  renderSpecPrompt();
   renderPrompts();
   const vis = new Set((ctx.spec || {}).vision_aps || []);
   document.querySelectorAll("#spec [data-ap]").forEach((td) => td.innerHTML = td.dataset.ap in tk.aps
