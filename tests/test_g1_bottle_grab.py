@@ -242,3 +242,20 @@ def test_viewer_shows_the_spec_generation_prompt():
     assert "at least two contact groups" in p["prompt"]        # the owner's text, verbatim
     assert "contact_groups" in p["prompt"] and "camera_fresh" in p["prompt"]  # adapter keys
     assert "contact_groups" in p["schema_keys"]
+
+
+def test_metrics_score_the_verdict_against_ground_truth():
+    def row(ep, success, verdict, reason="bottle_fallen", cause="x", agrees="True"):
+        return {"episode": ep, "label_success": success, "label_reason": reason,
+                "manual_reject": "", "label_seconds": "8.0", "verdict": verdict,
+                "cause": cause if verdict == "FAILURE" else "", "t_detect": "6.0", "agrees": agrees}
+    rows = [row("a", "False", "FAILURE"), row("b", "False", "FAILURE", agrees="False"),
+            row("c", "False", "SUCCESS"), row("d", "True", "FAILURE"),
+            row("e", "True", "SUCCESS"), row("f", "", "FAILURE")]
+    m = episodes.metrics(rows)
+    assert (m["tp"], m["fp"], m["fn"], m["tn"], m["with_ground_truth"]) == (2, 1, 1, 1, 5)
+    assert m["precision"] == m["recall"] == m["f1"] == 2 / 3 and m["warning"] is None
+    assert (m["cause_agrees"], m["caught"], m["lead_s_median"]) == (1, 2, 2.0)
+    assert m["missed"] == ["c"] and m["false_alarms"] == ["d"]
+    only_failures = episodes.metrics(rows[:3])
+    assert only_failures["precision"] == 1.0 and only_failures["warning"]

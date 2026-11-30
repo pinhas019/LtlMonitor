@@ -328,6 +328,47 @@ def summary(rows) -> str:
     return "\n".join(lines)
 
 
+def metrics(rows) -> dict:
+    """The monitor's episode verdict against ground truth, failure = the positive class.
+
+    Ground truth is the dataset's `label_success`; rows without one are left out and
+    counted. With no ground-truth successes there are no negatives, so FP is 0 by
+    construction and precision/F1 are upper bounds -- `warning` says so.
+    """
+    from statistics import median
+    gt = [r for r in rows if str(r["label_success"]) in ("True", "False")]
+    cell = {"tp": [], "fp": [], "fn": [], "tn": []}
+    for r in gt:
+        fail, flagged = str(r["label_success"]) == "False", r["verdict"] == "FAILURE"
+        cell[("t" if fail == flagged else "f") + ("p" if flagged else "n")].append(r["episode"])
+    tp, fp, fn, tn = (len(cell[k]) for k in ("tp", "fp", "fn", "tn"))
+    p = tp / (tp + fp) if tp + fp else None
+    rc = tp / (tp + fn) if tp + fn else None
+    f1 = 2 * p * rc / (p + rc) if p and rc else (0.0 if p is not None and rc is not None else None)
+    caught = [r for r in gt if r["episode"] in set(cell["tp"])]
+    lead = [float(r["label_seconds"]) - float(r["t_detect"]) for r in caught
+            if str(r["label_seconds"]) not in ("", "None") and str(r["t_detect"]) not in ("", "None")]
+    confusion: dict = {}
+    for r in gt:
+        if str(r["label_success"]) == "False":
+            row = confusion.setdefault(r["label_reason"], {})
+            row[r["cause"] or "SUCCESS"] = row.get(r["cause"] or "SUCCESS", 0) + 1
+    rej = [r for r in gt if str(r["manual_reject"]) not in ("", "False")]
+    return {
+        "episodes": len(rows), "with_ground_truth": len(gt),
+        "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+        "precision": p, "recall": rc, "f1": f1,
+        "accuracy": (tp + tn) / len(gt) if gt else None,
+        "cause_agrees": sum(str(r["agrees"]) == "True" for r in caught), "caught": len(caught),
+        "lead_s_median": median(lead) if lead else None,
+        "manual_rejects": len(rej), "manual_rejects_flagged": sum(r["verdict"] == "FAILURE" for r in rej),
+        "confusion": confusion, "missed": cell["fn"], "false_alarms": cell["fp"],
+        "warning": None if tn + fp else
+            "No ground-truth successes: there are no negatives, so false alarms cannot occur "
+            "and precision and F1 are upper bounds. Add the successful episodes to measure them.",
+    }
+
+
 # ------------------------------------------------------------------------- play
 
 def to_ros(sid: str, msg: dict, stamp):

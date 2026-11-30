@@ -24,7 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from skill_monitor.core import llm_prompt
-from skill_monitor.sim.episodes import trace_name
+from skill_monitor.sim.episodes import metrics, trace_name
 
 PAGE = Path(__file__).resolve().parent / "viewer.html"
 
@@ -107,6 +107,9 @@ def make_handler(data: Path, results: Path, traces: Path):
             if u.path == "/api/episodes":
                 with open(results, encoding="utf-8") as f:
                     return self._json(list(csv.DictReader(f)))
+            if u.path == "/api/metrics":
+                with open(results, encoding="utf-8") as f:
+                    return self._json(metrics(list(csv.DictReader(f))))
             if u.path == "/api/monitor":
                 p = inside(traces, "monitor.json")
                 return self._send(p.read_bytes(), "application/json") if p \
