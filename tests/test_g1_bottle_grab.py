@@ -146,7 +146,19 @@ def test_sensors_going_quiet_are_caught(tmp_path):
 
 def test_never_grasping_fails_at_the_horizon(tmp_path):
     r = _run(_episode(tmp_path))
-    assert (r["verdict"], r["cause"], r["t_detect"]) == ("FAILURE", "not_held_at_end", 25.0)
+    # the Reach phase's 250-step bound runs out at the same 25 s the horizon does
+    assert (r["verdict"], r["cause"], r["t_detect"]) == ("FAILURE", "phase:Reach:timeout", 25.0)
+
+
+def test_trace_carries_phase_verdict_and_topics(tmp_path):
+    trace = []
+    episodes.run(episodes.events(_episode(tmp_path, grasp_at=3.0)), SPEC, GOnly(SPEC), trace=trace)
+    at = {row["t"]: row for row in trace}
+    assert at[1.0]["phase"]["name"] == "Reach" and at[5.0]["phase"]["name"] == "Hold"
+    assert at[5.0]["verdict"] == "UNDECIDED"
+    contacts = at[5.0]["topics"]["contacts"]
+    assert contacts["n"] == 5 and contacts["msg"]["data"] == [0, 5, 5, 0, 0, 0]
+    assert at[5.0]["topics"]["camera"]["msg"].endswith(".jpg")
 
 
 def test_a_camera_that_never_starts_is_caught(tmp_path):

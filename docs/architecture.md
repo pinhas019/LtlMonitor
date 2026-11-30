@@ -175,6 +175,8 @@ same engine. The episodes are replayed as topics by `skill_monitor/sim/episodes.
 [black_box_episodes.md](black_box_episodes.md). The nav-only pins in
 `tests/test_adapter_spec.py` iterate `NAV_ADAPTERS` for this reason.
 
+The phase machine is `core/phase_machine.py`; `monitor_node` and the episode runner
+both step it, so a phase the viewer shows offline is the phase the monitor is in live.
 `deploy/docker-compose.episode.yml` runs one episode through the live services
 (player → evaluator → monitor → console). The batch path below does not use them.
  Episodes are evaluated in one process

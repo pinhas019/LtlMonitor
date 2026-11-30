@@ -59,9 +59,15 @@ classDiagram
     +run(evts, spec, monitor, trace) dict
     +evaluate(root, out_csv, trace_dir) list
   }
+  class PhaseMachine {
+    <<core/phase_machine.py>>
+    +step(phases, aps) (phase, fault)
+    +reset()
+  }
   class viewer {
     <<module sim/viewer.py>>
     GET /api/episodes
+    GET /api/monitor
     GET /api/trace
     GET /frame
   }
@@ -73,8 +79,9 @@ classDiagram
   episodes ..> SensorState : folds messages
   episodes ..> Freshness : source clocks
   episodes ..> MultiMonitor : steps
+  episodes ..> PhaseMachine : steps (same as monitor_node)
   episodes ..> Spec : evaluates APs
-  viewer ..> episodes : reads results.csv + traces
+  viewer ..> episodes : reads results.csv, traces, monitor.json
 ```
 
 ## Sequence diagram: one tick of `run()`
@@ -88,7 +95,7 @@ sequenceDiagram
   participant S as SensorState
   participant F as Freshness
   participant P as ap_values()
-  participant M as MultiMonitor
+  participant M as MultiMonitor (Spot)
   loop every 0.1 s of sim time, t = 0 .. 25
     loop each message with stamp ≤ t
       R->>S: update(source_id, payload)
@@ -97,16 +104,17 @@ sequenceDiagram
     R->>S: tick(t)
     S-->>R: sensor values (windowed, aggregated)
     R->>F: stale_sources()
-    F-->>R: state_fresh, camera_fresh
+    F-->>R: <source>_fresh (AdapterSpec.freshness_keys)
     R->>P: rules of the spec over the sensor values
     P-->>R: AP booleans
     R->>M: step(APs)
-    M-->>R: status per formula and failure mode
+    M-->>R: status and automaton state per formula
+    R->>R: PhaseMachine.step(APs) -> phase, phase fault
     opt trace requested
-      R->>R: append {t, sensor, aps, status}
+      R->>R: append {t, phase, verdict, sensor, aps, status, automata, topics}
     end
   end
-  R->>R: verdict = earliest failure mode, else terminal_success, else not_held_at_end
+  R->>R: verdict = earliest failure mode or phase fault, else horizon_success, else not_held_at_end
 ```
 
 ## Deployment diagram: where each piece runs
