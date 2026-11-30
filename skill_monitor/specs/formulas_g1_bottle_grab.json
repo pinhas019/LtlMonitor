@@ -64,11 +64,16 @@
     }
   ],
   "terminal_success": {
-    "condition": "grasped",
-    "description": "At the end of the 25 s episode the hand still holds something and no failure mode fired. (Weak until the camera says it is the bottle and it is up.)"
+    "condition": "False",
+    "description": "Never declared mid-run: success is judged at the 25 s horizon (horizon_success), by whoever ends the episode."
   },
   "terminal_failure": {
     "condition": "not upright or not proprio_live or not camera_live",
     "description": "Any failure mode, or the episode ends without a grasp."
+  },
+  "horizon_success": {
+    "at_s": 25.0,
+    "condition": "grasped",
+    "description": "The skill description's episode ends at 25 s. Success: no failure mode fired and the hand still grasps then. (Weak until the camera says it is the bottle and it is up.)"
   }
 }

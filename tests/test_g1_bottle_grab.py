@@ -179,8 +179,11 @@ def test_live_adapter_writes_the_same_freshness_keys():
     a = DeclarativeAdapter(episodes.ADAPTER, stale_after=1.0, clock=lambda: now[0])
     a.state.update("imu", {"vector": {"x": 0, "y": 0, "z": -1.0}})
     a._fresh.stamp("imu")
-    a.state.tick(0.0)
+    assert a.get_sensor_eval()["gravity_z"] == -1.0 and a.state.values.get("gravity_z") != -0.5
+    a.state.update("imu", {"vector": {"x": 0, "y": 0, "z": -0.5}})
+    assert a.get_sensor_eval()["gravity_z"] == -1.0      # not committed until the tick
+    a.tick()
     v = a.get_sensor_eval()
-    assert v["imu_fresh"] is True and v["camera_fresh"] is False and v["gravity_z"] == -1.0
+    assert v["imu_fresh"] is True and v["camera_fresh"] is False and v["gravity_z"] == -0.5
     now[0] += 2.0
     assert a.get_sensor_eval()["imu_fresh"] is False

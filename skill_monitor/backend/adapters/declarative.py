@@ -114,6 +114,11 @@ class DeclarativeAdapter(SensorAdapter):
     def take_raw_echo(self) -> tuple[str, dict] | None:
         return self._echo.take()
 
+    def tick(self) -> None:
+        """Close this tick's window. Only `SensorState.tick` writes the observation, so
+        an evaluator that never calls this reads the schema defaults forever."""
+        self.state.tick()
+
     def get_sensor_eval(self) -> dict:
         values = {**self.state.sensor_eval(),
                   **self.spec.freshness_keys(self._fresh.stale_sources())}
@@ -126,9 +131,9 @@ class DeclarativeAdapter(SensorAdapter):
         return self._fresh.confidence()
 
     def describe(self) -> dict:
-        values = self.state.values
-        out = {k: values.get(k, "N/A") for k in self.spec.describe_keys}
         stale = self.stale_sources()
+        values = {**self.state.values, **self.spec.freshness_keys(stale)}
+        out = {k: values.get(k, "N/A") for k in self.spec.describe_keys}
         out["stale"] = ",".join(stale) if stale else "—"
         return out
 

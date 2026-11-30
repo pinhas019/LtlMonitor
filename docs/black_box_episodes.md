@@ -132,6 +132,50 @@ Step 2 prints the summary below and writes one CSV row per episode (verdict, cau
 detection time, every failure mode's first violation time, the label) plus one trace
 per episode (about 200 kB each, 27 MB for 129).
 
+## Live: an episode through the real chain, in the console
+
+```bash
+docker compose -p smep -f deploy/docker-compose.episode.yml up -d clock evaluator monitor console
+# open http://127.0.0.1:8080, pick "camera" in the INPUT pane's raw-echo menu, then:
+EPISODE=rl_results_failed_20261111/rl_results_failed/<...>/episodes/ep_0001 \
+  docker compose -p smep -f deploy/docker-compose.episode.yml run --rm player
+docker compose -p smep -f deploy/docker-compose.episode.yml down      # when done
+```
+
+![console during an episode](img/console_episode.png)
+
+- **What runs:**
+  - `player` publishes the episode on the raw topics at recorded pace.
+  - `evaluator` (adapter `g1_pick_place_sim`) turns them into sensor values and APs at 10 Hz.
+  - `monitor` runs the real Spot automata and phase machine, in `--passive` mode.
+  - `console` is `frontend/web.py`.
+  - It uses ROS domain 77 with DDS on loopback only, so nothing reaches the lab network.
+  - The checked-out code is mounted read-only over each image, so no rebuild is needed.
+- **The player starts and ends the episode for the passive monitor.** It sends `reset` once
+  every topic has delivered its first message (≤ 0.2 s in), and `pause` at the 25 s
+  horizon (`horizon_success.at_s`). A recording that stops early still goes quiet in
+  front of the monitor; one that ran the full time does not trip "silent".
+- **What the console shows:**
+  - the automaton of every formula and failure mode, with its current state
+  - the verdict and why
+  - the phase, with its step count and bound
+  - the head camera, through the raw echo at 1 Hz
+- **Checked once, on `1955__round…/ep_0001`:** Reach → Hold at 3.2 s, when the grasp
+  closes. At 6.9 s the grasp is lost and the Hold phase's progress condition fails, so
+  the monitor reports FAILURE. That is the bottle being knocked out of the hand, caught
+  live from the contact sensors alone.
+- **Known gaps:**
+  - The camera frame is shown as recorded, with R and B swapped. The echo has no decoder yet.
+  - The echo's "N ticks old" counts against the clock's `seq` while the evaluator stamps
+    its own; that is pre-existing (P3's clock migration).
+  - The propositions pane is empty: the evaluator still answers on the legacy
+    `/ltl/evaluations` topic, not `/monitor/observation`.
+- **Two fixes this needed, both in shared code:**
+  - The evaluator never called the adapter's `tick()`, so declarative adapters reported
+    their schema defaults live. It now ticks every evaluation.
+  - The evaluator ran at a fixed 1 Hz. It now runs at the descriptor's `tick_hz`; the
+    navigation descriptors declare none, so they keep 1 Hz.
+
 ## The viewer
 
 ![episode viewer on a knocked-over bottle](img/episode_viewer.png)

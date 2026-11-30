@@ -91,6 +91,8 @@ python3 -m skill_monitor.backend.evaluator_node --adapter real_g1
 python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv --traces traces/  # needs spot
 python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # episode GUI, :8092
 python3 -m skill_monitor.sim.episodes play <ep_dir>                          # needs rclpy
+docker compose -p smep -f deploy/docker-compose.episode.yml up -d clock evaluator monitor console  # live chain + console :8080
+EPISODE=<ep dir under Frames/> docker compose -p smep -f deploy/docker-compose.episode.yml run --rm player
 ```
 
 Build the images from the repo root (build context must be the root, so the whole
