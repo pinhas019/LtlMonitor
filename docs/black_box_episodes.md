@@ -246,6 +246,14 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
     the age of its last message (red past the freshness window).
   - The last message itself; for the camera, the frame.
   - The list of fields withheld from the monitor.
+- **Test** (sidebar button, `#view=test`, `/api/metrics` = `episodes.metrics`): the
+  monitor's episode verdict against the dataset's ground truth (`label_success`;
+  episodes without one are left out). Failure is the positive class. Shows F1,
+  precision, recall, accuracy, the TP/FP/FN/TN matrix, label reason → monitor cause,
+  cause agreement, median lead (label time − detection time), manual rejects flagged,
+  and the missed and false-alarm episodes (click to open). On this dataset every
+  episode is a failure, so there are no negatives: FP is 0 by construction and
+  precision and F1 are upper bounds. The panel says so.
 - **Spec:**
   - The skill, its APs (rule, meaning and value now), properties and failure modes
     (status now), execution phases and end-of-episode conditions.

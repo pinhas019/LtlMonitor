@@ -56,6 +56,7 @@ h2 { font-size:13px; margin:16px 0 6px; } h2:first-child { margin-top:0; }
 </head>
 <body>
 <div id="list">
+  <button id="testBtn" style="margin:8px 8px 0;width:calc(100% - 16px)">Test: verdicts vs ground truth (F1)</button>
   <div id="filters">
     <select id="fReason"><option value="">every label</option></select>
     <select id="fVerdict"><option value="">every verdict</option><option>FAILURE</option><option>SUCCESS</option></select>
@@ -66,7 +67,7 @@ h2 { font-size:13px; margin:16px 0 6px; } h2:first-child { margin-top:0; }
   <div id="rows"></div>
 </div>
 
-<div id="main"><div id="empty">Pick an episode on the left.</div><div id="ep" hidden>
+<div id="main"><div id="empty">Pick an episode on the left.</div><div id="test" hidden style="padding:12px 16px"></div><div id="ep" hidden>
   <div id="head">
     <div class="cards">
       <div class="card"><h3>Episode verdict</h3><div id="verdict"></div></div>
@@ -137,11 +138,55 @@ async function boot() {
   });
   ["fReason", "fVerdict", "fAgree", "fText"].forEach((id) => $(id).addEventListener("input", renderList));
   document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  $("testBtn").onclick = renderTest;
   renderList();
   renderSpec();
   const h = new URLSearchParams(location.hash.slice(1));   // deep link: #ep=<path>&t=<s>&tab=<tab>
+  if (h.get("view") === "test") return renderTest();
   if (h.get("tab")) showTab(h.get("tab"));
   if (h.get("ep")) await open(h.get("ep"), document.querySelector(`.row[data-ep="${CSS.escape(h.get("ep"))}"]`), +h.get("t") || 0);
+}
+
+/* Dataset-level: the monitor's episode verdict against the dataset's ground truth
+   (failure = positive). Computed server-side by episodes.metrics. */
+async function renderTest() {
+  const m = await (await fetch("/api/metrics")).json();
+  history.replaceState(null, "", "#view=test");
+  $("empty").hidden = true; $("ep").hidden = true; $("test").hidden = false;
+  document.querySelectorAll(".row.sel").forEach((x) => x.classList.remove("sel"));
+  const pct = (x) => x == null ? "n/a" : (100 * x).toFixed(1) + "%";
+  const tile = (n, v, note = "") => `<div class="card"><h3>${n}</h3><div style="font-size:26px;font-weight:600">${v}</div><div class="note">${note}</div></div>`;
+  const causes = [...new Set(Object.values(m.confusion).flatMap((r) => Object.keys(r)))].sort();
+  const eps = (xs) => xs.length ? xs.map((e) => `<div class="row" data-ep="${esc(e)}"><div class="name">${esc(e)}</div></div>`).join("") : `<span class="note">none</span>`;
+  $("test").innerHTML = `<h2>Test: monitor verdict vs ground truth</h2>
+    <div class="note" style="margin-bottom:8px">${m.with_ground_truth} of ${m.episodes} episodes have ground truth (the dataset's success label, which the monitor never sees).
+      Positive class = failure: the monitor's episode verdict FAILURE is a detection.</div>
+    ${m.warning ? `<div class="card" style="border-color:var(--warn);margin-bottom:10px"><span class="U">Caveat</span> ${esc(m.warning)}</div>` : ""}
+    <div class="cards" style="margin-bottom:10px">
+      ${tile("F1", m.f1 == null ? "n/a" : m.f1.toFixed(3), m.warning ? "upper bound" : "")}
+      ${tile("Precision", pct(m.precision), m.warning ? "upper bound" : "")}
+      ${tile("Recall", pct(m.recall), `${m.tp} of ${m.tp + m.fn} failures caught`)}
+      ${tile("Accuracy", pct(m.accuracy))}
+      ${tile("Cause agrees", m.caught ? pct(m.cause_agrees / m.caught) : "n/a", `${m.cause_agrees} of ${m.caught} caught`)}
+      ${tile("Median lead", m.lead_s_median == null ? "n/a" : m.lead_s_median.toFixed(1) + " s", "label time − detection time; negative = flagged after the labelled event")}
+      ${tile("Manual rejects flagged", `${m.manual_rejects_flagged} / ${m.manual_rejects}`, "glitching videos, labelled failure")}
+    </div>
+    <div class="cards" style="margin-bottom:10px">
+      <div class="card"><h3>Confusion matrix</h3><table>
+        <tr><th></th><th>monitor FAILURE</th><th>monitor SUCCESS</th></tr>
+        <tr><td class="k">truth failure</td><td>TP ${m.tp}</td><td class="${m.fn ? "F" : ""}">FN ${m.fn}</td></tr>
+        <tr><td class="k">truth success</td><td class="${m.fp ? "F" : ""}">FP ${m.fp}</td><td>TN ${m.tn}</td></tr></table></div>
+      <div class="card" style="flex:1"><h3>Label reason → monitor cause (failures)</h3><table>
+        <tr><th>label / cause</th>${causes.map((c) => `<th class="mono">${esc(c)}</th>`).join("")}</tr>
+        ${Object.entries(m.confusion).sort().map(([l, r]) => `<tr><td class="k">${esc(l)}</td>${causes.map((c) =>
+          `<td class="${c === "SUCCESS" && r[c] ? "F" : ""}">${r[c] || ""}</td>`).join("")}</tr>`).join("")}</table></div>
+    </div>
+    <div class="cards">
+      <div class="card" style="flex:1"><h3>Missed failures (FN) · click to open</h3>${eps(m.missed)}</div>
+      <div class="card" style="flex:1"><h3>False alarms (FP)</h3>${eps(m.false_alarms)}</div>
+    </div>`;
+  $("test").querySelectorAll(".row").forEach((el) => el.onclick = () =>
+    open(el.dataset.ep, document.querySelector(`#rows .row[data-ep="${CSS.escape(el.dataset.ep)}"]`)));
 }
 
 function showTab(name) {
@@ -170,7 +215,7 @@ async function open(ep, el, t0 = 0) {
   const res = await fetch("/api/trace?ep=" + encodeURIComponent(ep));
   if (!res.ok) { $("empty").textContent = await res.text(); $("ep").hidden = true; $("empty").hidden = false; return; }
   trace = await res.json();
-  $("empty").hidden = true; $("ep").hidden = false;
+  $("empty").hidden = true; $("test").hidden = true; $("ep").hidden = false;
   const r = trace.result, l = trace.label;
   $("verdict").innerHTML = `<span class="${vcls(r.verdict)}">${r.verdict}</span> ${esc(r.cause)}
     ${r.t_detect != null ? "at " + r.t_detect + " s" : ""}`;
