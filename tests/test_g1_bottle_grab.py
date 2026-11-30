@@ -259,3 +259,23 @@ def test_metrics_score_the_verdict_against_ground_truth():
     assert m["missed"] == ["c"] and m["false_alarms"] == ["d"]
     only_failures = episodes.metrics(rows[:3])
     assert only_failures["precision"] == 1.0 and only_failures["warning"]
+
+
+def test_genspec_records_prompt_reply_and_ap_overlap(tmp_path):
+    from skill_monitor.core import adapter_spec
+    from skill_monitor.sim import viewer
+    hand = json.load(open(episodes.SPEC, encoding="utf-8"))
+    reply = {k: hand[k] for k in ("skill_name", "description", "atomic_propositions",
+                                  "ltl_formulas", "named_failure_modes", "execution_phases",
+                                  "terminal_success", "terminal_failure")}
+    reply["atomic_propositions"] = {**{k: v for k, v in reply["atomic_propositions"].items()
+                                       if k != "camera_live"},
+                                    "hand_closed": "True when contact_groups >= 1. Hand shut."}
+    seen = []
+    out = tmp_path / "spec_generation.json"
+    rec = episodes.generate_spec("http://x/v1", "m", out,
+                                 llm=lambda u, m, prompt: seen.append(prompt) or json.loads(json.dumps(reply)))
+    assert "at least two contact groups" in seen[0] and rec["attempts"][0]["reply"]["skill_name"]
+    assert "hand_closed" in rec["aps"]["generated_only"] and "camera_live" in rec["aps"]["hand_only"]
+    p = viewer.spec_prompt(adapter_spec.load(episodes.ADAPTER).manifest(), out)
+    assert p["response"]["model"] == "m"

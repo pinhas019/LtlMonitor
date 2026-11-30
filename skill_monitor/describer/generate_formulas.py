@@ -2,6 +2,7 @@
 import ast
 import json
 import keyword
+import os
 import re
 import urllib.request
 import argparse
@@ -95,7 +96,9 @@ def _build_request(
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    req.add_header("Authorization", "Bearer dummy-key")
+    # The real key only to OpenAI itself; never to another endpoint.
+    key = os.environ.get("OPENAI_API_KEY") if "api.openai.com" in api_url else None
+    req.add_header("Authorization", f"Bearer {key or 'dummy-key'}")
     return req, is_openai
 
 

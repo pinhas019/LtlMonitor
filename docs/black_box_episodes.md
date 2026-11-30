@@ -264,6 +264,13 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
     keys, plus the repair prompt. This spec was written by hand from the same
     description; the generator's rule 1 demands a sensor rule on every AP, so the camera
     APs are hand-added.
+  - **The model's response** to that prompt, from `<traces>/spec_generation.json`:
+    every call's reply (first reply plus repair rounds), the problems the spec contract
+    still finds, and which APs are in both the generated and the hand-written spec, only
+    in one, or only in the other. Record it with
+    `python3 -m skill_monitor.sim.episodes genspec --model <model> --out <traces>/spec_generation.json`.
+    The default endpoint is OpenAI, with the key read from `OPENAI_API_KEY`, which is
+    only ever sent to `api.openai.com`. Until then the tab says no response is recorded.
   - **Sent to a language model:** both texts for this tick, rendered by
     `core/llm_prompt.py`, the builder the evaluator itself calls.
     - *Text model:* the evaluator's prompt for APs without a rule that the monitor needs.
