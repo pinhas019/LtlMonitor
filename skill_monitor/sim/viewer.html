@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Episode Viewer</title>
+<style>
+:root { --bg:#f7f7f5; --panel:#fff; --fg:#1d1d1b; --mute:#6b6b66; --line:#ddddd8;
+        --ok:#2f8f4e; --bad:#c0392b; --warn:#b7791f; --off:#e6e6e1; --cur:#2563eb; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#161615; --panel:#1f1f1d; --fg:#ececea; --mute:#9a9a94; --line:#33332f;
+          --ok:#4caf6e; --bad:#e0584a; --warn:#d69e2e; --off:#2a2a27; --cur:#60a5fa; }
+}
+* { box-sizing:border-box; }
+body { margin:0; font:13px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--fg);
+       display:grid; grid-template-columns:minmax(300px,30%) 1fr; height:100vh; }
+#list { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+#filters { padding:8px; display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+#filters select, #filters input { background:var(--panel); color:var(--fg); border:1px solid var(--line);
+       border-radius:4px; padding:3px 5px; font:inherit; }
+#count { color:var(--mute); padding:4px 8px; }
+#rows { overflow:auto; flex:1; }
+.row { padding:6px 8px; border-bottom:1px solid var(--line); cursor:pointer; }
+.row:hover { background:var(--panel); } .row.sel { background:var(--panel); box-shadow:inset 3px 0 var(--cur); }
+.row .name { font-family:ui-monospace,monospace; font-size:11px; word-break:break-all; }
+.row .meta { color:var(--mute); font-size:12px; }
+.F { color:var(--bad); font-weight:600; } .S { color:var(--ok); font-weight:600; }
+#main { overflow:auto; padding:12px 16px; min-width:0; }
+.cards { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+.card h3 { margin:0 0 4px; font-size:11px; text-transform:uppercase; color:var(--mute); letter-spacing:.04em; }
+.note { color:var(--mute); font-size:11px; }
+#top { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
+#frame { width:320px; aspect-ratio:4/3; background:var(--off); border-radius:6px; object-fit:contain;
+         filter:url(#swapRB); }
+#controls { display:flex; gap:8px; align-items:center; margin:8px 0; }
+#t { flex:1; } #tlabel { font-family:ui-monospace,monospace; min-width:70px; }
+button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 10px; cursor:pointer; }
+#chart { width:100%; display:block; cursor:crosshair; }
+table { border-collapse:collapse; font-size:12px; }
+td { padding:1px 8px 1px 0; } td.k { color:var(--mute); }
+#now { columns:2; } #empty { color:var(--mute); padding:40px; }
+</style>
+</head>
+<body>
+<!-- The recorded JPEGs have R and B swapped; this filter swaps them back on display. -->
+<svg width="0" height="0" style="position:absolute"><filter id="swapRB">
+  <feColorMatrix type="matrix" values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter></svg>
+
+<div id="list">
+  <div id="filters">
+    <select id="fReason"><option value="">every label</option></select>
+    <select id="fVerdict"><option value="">every verdict</option><option>FAILURE</option><option>SUCCESS</option></select>
+    <select id="fAgree"><option value="">agree or not</option><option value="True">cause agrees</option><option value="False">cause disagrees</option></select>
+    <input id="fText" placeholder="search path">
+  </div>
+  <div id="count"></div>
+  <div id="rows"></div>
+</div>
+
+<div id="main"><div id="empty">Pick an episode on the left.</div><div id="ep" hidden>
+  <div class="cards">
+    <div class="card"><h3>Monitor verdict</h3><div id="verdict"></div></div>
+    <div class="card"><h3>Dataset label</h3><div id="label"></div>
+      <div class="note">joined after the run; the monitor never sees it</div></div>
+  </div>
+  <div id="top">
+    <div><img id="frame" alt="head camera">
+      <div class="note">head camera, colours corrected on display; <span id="fnote"></span></div></div>
+    <div class="card" style="flex:1;min-width:260px"><h3>At this tick</h3><table id="now"></table></div>
+  </div>
+  <div id="controls">
+    <button id="play">▶</button><input id="t" type="range" min="0" value="0">
+    <span id="tlabel"></span>
+  </div>
+  <canvas id="chart"></canvas>
+  <div class="note">Signals on top, then every proposition (filled = true), then every failure
+    mode and property (red from the tick the monitor rules it violated). Click to seek.</div>
+</div></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SIGNALS = [["bottle_lift_m", "lift m"], ["bottle_tilt_rad", "tilt rad"],
+                 ["contact_groups", "contacts"], ["bottle_shift_m", "shift m"]];
+let rows = [], trace = null, k = 0, timer = null;
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmt(v) { return typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(3)) : String(v); }
+
+async function boot() {
+  rows = await (await fetch("/api/episodes")).json();
+  [...new Set(rows.map((r) => r.label_reason))].sort().forEach((r) => {
+    const o = document.createElement("option"); o.value = o.textContent = r; $("fReason").append(o);
+  });
+  ["fReason", "fVerdict", "fAgree", "fText"].forEach((id) => $(id).addEventListener("input", renderList));
+  renderList();
+  const h = new URLSearchParams(location.hash.slice(1));   // deep link: #ep=<path>&t=<s>
+  if (h.get("ep")) await open(h.get("ep"), document.querySelector(`.row[data-ep="${CSS.escape(h.get("ep"))}"]`), +h.get("t") || 0);
+}
+
+function renderList() {
+  const f = { r: $("fReason").value, v: $("fVerdict").value, a: $("fAgree").value, t: $("fText").value.toLowerCase() };
+  const shown = rows.filter((r) => (!f.r || r.label_reason === f.r) && (!f.v || r.verdict === f.v)
+    && (!f.a || r.agrees === f.a) && (!f.t || r.episode.toLowerCase().includes(f.t)));
+  $("count").textContent = `${shown.length} of ${rows.length} episodes`;
+  $("rows").innerHTML = shown.map((r) => `<div class="row" data-ep="${esc(r.episode)}">
+    <div class="name">${esc(r.episode)}</div>
+    <div class="meta"><span class="${r.verdict[0]}">${r.verdict}</span> ${esc(r.cause)}
+      ${r.t_detect ? "@ " + r.t_detect + " s" : ""} · label ${esc(r.label_reason)}
+      ${r.manual_reject && r.manual_reject !== "False" ? "· manual reject" : ""}</div></div>`).join("");
+  document.querySelectorAll(".row").forEach((el) => el.onclick = () => open(el.dataset.ep, el));
+}
+
+async function open(ep, el, t0 = 0) {
+  document.querySelectorAll(".row.sel").forEach((x) => x.classList.remove("sel"));
+  if (el) { el.classList.add("sel"); el.scrollIntoView({ block: "nearest" }); }
+  history.replaceState(null, "", "#ep=" + encodeURIComponent(ep));
+  const res = await fetch("/api/trace?ep=" + encodeURIComponent(ep));
+  if (!res.ok) { $("empty").textContent = await res.text(); $("ep").hidden = true; $("empty").hidden = false; return; }
+  trace = await res.json();
+  $("empty").hidden = true; $("ep").hidden = false;
+  const r = trace.result, l = trace.label;
+  $("verdict").innerHTML = `<span class="${r.verdict[0]}">${r.verdict}</span> ${esc(r.cause)}
+    ${r.t_detect != null ? "at " + r.t_detect + " s" : ""}`;
+  $("label").innerHTML = l.reason ? `${esc(l.reason)}, ${esc(l.seconds)} s, success=${esc(l.success)}
+    ${l.manual_reject && l.manual_reject !== "False" ? ", <b>manual reject</b>" : ""}` : "none";
+  $("fnote").textContent = trace.frames.length ? `${trace.frames.length} frames` : "no frames recorded";
+  $("t").max = trace.ticks.length - 1;
+  stop(); seek(trace.ticks.findIndex((x) => x.t >= t0));
+}
+
+function frameAt(t) {   // last frame at or before t
+  let best = null;
+  for (const [ft, f] of trace.frames) { if (ft <= t) best = f; else break; }
+  return best;
+}
+
+function seek(i) {
+  k = Math.max(0, Math.min(trace.ticks.length - 1, i));
+  const tk = trace.ticks[k];
+  $("t").value = k; $("tlabel").textContent = tk.t.toFixed(1) + " s";
+  const f = frameAt(tk.t);
+  if (f && $("frame").dataset.f !== f) { $("frame").src = "/frame?f=" + encodeURIComponent(f); $("frame").dataset.f = f; }
+  if (!f) { $("frame").removeAttribute("src"); delete $("frame").dataset.f; }
+  const bad = Object.entries(tk.status).filter(([, s]) => s === "VIOLATED").map(([n]) => n);
+  $("now").innerHTML = Object.entries(tk.sensor).map(([n, v]) => `<tr><td class="k">${esc(n)}</td><td>${esc(fmt(v))}</td></tr>`).join("")
+    + `<tr><td class="k">violated</td><td class="${bad.length ? "F" : ""}">${esc(bad.join(", ") || "none")}</td></tr>`;
+  draw();
+}
+
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶"; }
+$("play").onclick = () => {
+  if (timer) return stop();
+  $("play").textContent = "⏸";
+  timer = setInterval(() => { if (k >= trace.ticks.length - 1) stop(); else seek(k + 1); }, 100);  // 10 Hz = real time
+};
+$("t").oninput = (e) => { stop(); seek(+e.target.value); };
+
+function draw() {
+  const c = $("chart"), ticks = trace.ticks, n = ticks.length;
+  const aps = Object.keys(ticks[0].aps), mons = Object.keys(ticks[0].status);
+  const SH = 46, RH = 13, LW = 150, W = c.clientWidth, H = SIGNALS.length * SH + (aps.length + mons.length) * RH + 14;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = W * dpr; c.height = H * dpr; c.style.height = H + "px";
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.font = "11px system-ui"; g.textBaseline = "middle";
+  const x = (i) => LW + (i / Math.max(1, n - 1)) * (W - LW - 4), fg = css("--fg"), mute = css("--mute");
+  let y = 0;
+  for (const [key, name] of SIGNALS) {
+    const vs = ticks.map((t) => t.sensor[key]).filter((v) => typeof v === "number");
+    const lo = Math.min(0, ...vs), hi = Math.max(1e-6, ...vs);
+    g.fillStyle = mute; g.fillText(`${name}  [${fmt(lo)}, ${fmt(hi)}]`, 4, y + SH / 2);
+    g.strokeStyle = css("--line"); g.strokeRect(LW, y + 2, W - LW - 4, SH - 4);
+    g.strokeStyle = fg; g.beginPath(); let pen = false;
+    ticks.forEach((t, i) => {
+      const v = t.sensor[key];
+      if (typeof v !== "number") { pen = false; return; }
+      const py = y + SH - 4 - ((v - lo) / (hi - lo)) * (SH - 8);
+      pen ? g.lineTo(x(i), py) : g.moveTo(x(i), py); pen = true;
+    });
+    g.stroke(); y += SH;
+  }
+  const raster = (names, on, colour) => names.forEach((name) => {
+    g.fillStyle = mute; g.fillText(name, 4, y + RH / 2);
+    g.fillStyle = css("--off"); g.fillRect(LW, y + 1, W - LW - 4, RH - 2);
+    g.fillStyle = colour;
+    ticks.forEach((t, i) => { if (on(t, name)) g.fillRect(x(i), y + 1, Math.min(W - 4 - x(i), Math.max(1, (W - LW) / n + 0.5)), RH - 2); });
+    y += RH;
+  });
+  raster(aps, (t, a) => t.aps[a], css("--ok"));
+  y += 6;
+  raster(mons, (t, m) => t.status[m] === "VIOLATED", css("--bad"));
+  g.strokeStyle = css("--cur"); g.lineWidth = 2; g.beginPath(); g.moveTo(x(k), 0); g.lineTo(x(k), H); g.stroke();
+  c.onclick = (e) => { stop(); seek(Math.round(((e.offsetX - LW) / (W - LW - 4)) * (n - 1))); };
+}
+window.addEventListener("resize", () => trace && draw());
+boot();
+</script>
+</body>
+</html>

@@ -6,7 +6,8 @@ time it was received. It knows the skill only through its spec and the robot onl
 through its adapter; the episode's outcome labels are never shown to it, so they
 stay ground truth.
 
-    python3 -m skill_monitor.sim.episodes eval <dataset_dir> [--out results.csv]
+    python3 -m skill_monitor.sim.episodes eval <dataset_dir> [--out results.csv] [--traces DIR]
+    python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces DIR
     python3 -m skill_monitor.sim.episodes play <ep_dir>          # live, needs rclpy
 
 `eval` needs spot (the monitor image); `play` needs rclpy. Everything else here is
@@ -85,8 +86,10 @@ def make_monitor(spec: dict):
                             description=m.get("description", "")) for m in fms])
 
 
-def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S) -> dict:
-    """Tick the monitor over one episode. `monitor.step(aps) -> {name: status}`."""
+def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None) -> dict:
+    """Tick the monitor over one episode. `monitor.step(aps) -> {name: status}`.
+
+    `trace`, if a list, gets one row per tick: t, sensor values, APs, statuses."""
     adapter = adapter or adapter_spec.load(ADAPTER)
     adapter.reset()
     state = adapter_spec.SensorState(adapter)
@@ -111,9 +114,12 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S) -> dict:
         for s in adapter.sources:
             sensor[f"{s.id}_fresh"] = s.id not in stale
         aps = ap_values(spec, sensor)
-        for name, status in monitor.step(aps).items():
-            if getattr(status, "name", status) == "VIOLATED":
+        statuses = {n: getattr(s, "name", s) for n, s in monitor.step(aps).items()}
+        for name, status in statuses.items():
+            if status == "VIOLATED":
                 first_violation.setdefault(name, round(t, 2))
+        if trace is not None:
+            trace.append({"t": round(t, 2), "sensor": sensor, "aps": aps, "status": statuses})
         k += 1
     faults = {n: t for n, t in first_violation.items() if n in failure_names}
     held = bool(eval(spec["terminal_success"]["condition"], {"__builtins__": {}}, aps))
@@ -155,14 +161,29 @@ AGREES = {
 }
 
 
-def evaluate(root, out_csv=None, make=make_monitor, spec=None) -> list:
+def trace_name(rel: str) -> str:
+    """One flat file per episode: its path with `/` -> `__`."""
+    return rel.replace("/", "__") + ".json"
+
+
+def evaluate(root, out_csv=None, make=make_monitor, spec=None, trace_dir=None) -> list:
+    """`trace_dir`: also write each episode's per-tick trace there, for the viewer."""
     spec = spec or json.load(open(SPEC, encoding="utf-8"))
     truth = labels(root)
     rows = []
     for ep in episode_dirs(root):
         rel = str(ep.relative_to(root))
         lab = truth.get(rel, {})
-        res = run(events(ep), spec, make(spec))
+        evts = events(ep)
+        trace = [] if trace_dir else None
+        res = run(evts, spec, make(spec), trace=trace)
+        if trace_dir:
+            Path(trace_dir).mkdir(parents=True, exist_ok=True)
+            frames = [[t, str(Path(p["file"]).relative_to(root))]
+                      for t, sid, p in evts if sid == "camera"]
+            with open(Path(trace_dir) / trace_name(rel), "w", encoding="utf-8") as f:
+                json.dump({"episode": rel, "result": res, "label": lab,
+                           "frames": frames, "ticks": trace}, f)
         reason = lab.get("reason", "")
         rows.append({
             "episode": rel, "label_success": lab.get("success", ""), "label_reason": reason,
@@ -230,12 +251,13 @@ def main(argv=None) -> int:
     e = sub.add_parser("eval")
     e.add_argument("root")
     e.add_argument("--out")
+    e.add_argument("--traces", help="directory for per-episode traces (the viewer reads them)")
     p = sub.add_parser("play")
     p.add_argument("ep_dir")
     p.add_argument("--rate", type=float, default=1.0)
     a = ap.parse_args(argv)
     if a.cmd == "eval":
-        print(summary(evaluate(a.root, a.out)))
+        print(summary(evaluate(a.root, a.out, trace_dir=a.traces)))
     else:
         play(a.ep_dir, a.rate)
     return 0

@@ -20,7 +20,7 @@ skill-center = "skill_monitor.frontend.skill_center:main"
 include = ["skill_monitor*"]
 
 [tool.setuptools.package-data]
-skill_monitor = ["specs/*.json"]
+skill_monitor = ["specs/*.json", "sim/viewer.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
