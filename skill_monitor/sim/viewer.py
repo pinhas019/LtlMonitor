@@ -1,7 +1,7 @@
 """Episode viewer: browse the monitor's run over recorded episodes, tick by tick.
 
     python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/
-    # then open http://127.0.0.1:8090
+    # then open http://127.0.0.1:8092
 
 Reads what `episodes eval --out --traces` wrote, so it needs neither spot nor ROS.
 Serves only the page, the results, the traces and JPEGs under <dataset_dir>; binds to
@@ -75,7 +75,7 @@ def main(argv=None) -> int:
     ap.add_argument("--results", type=Path, required=True, help="CSV from `episodes eval --out`")
     ap.add_argument("--traces", type=Path, required=True, help="dir from `episodes eval --traces`")
     ap.add_argument("--host", default="127.0.0.1", help="loopback by default; no authentication")
-    ap.add_argument("--port", type=int, default=8090)
+    ap.add_argument("--port", type=int, default=8092)
     a = ap.parse_args(argv)
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(a.data, a.results, a.traces))
     print(f"episode viewer on http://{a.host}:{srv.server_port}", flush=True)

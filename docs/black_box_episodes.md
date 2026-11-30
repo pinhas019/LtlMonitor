@@ -78,7 +78,9 @@ pip install -e '.[test]'        # or just run from the repo root: python3 -m ...
 ```
 
 **Monitor image** (the real engine): `skill-monitor/monitor:dev`, ROS 2 Humble + Spot 2.12
-built from source, about 10 minutes the first time:
+built from source, about 10 minutes the first time. The tag is the one the compose
+stacks use; the image already on the dev PC is that one, and this exact command has not
+been re-run:
 
 ```bash
 docker build -f deploy/Dockerfile.monitor -t skill-monitor/monitor:dev .
@@ -104,7 +106,7 @@ docker run --rm -u $(id -u):$(id -g) -v $PWD:/work:ro -v $OUT:/out -w /work \
 
 # 3. browse it -- host
 python3 -m skill_monitor.sim.viewer $DATA --results $OUT/results.csv --traces $OUT/traces
-# open http://127.0.0.1:8090  (--port N if 8090 is taken)
+# open http://127.0.0.1:8092  (--port N if 8092 is taken)
 
 # live, for the console (needs a ROS graph; written, not yet run):
 python3 -m skill_monitor.sim.episodes play <ep_dir>
