@@ -27,6 +27,8 @@ STRICT = {
     "recorder_closed": {"stack_silent", "camera_silent"},
     "time_limit": {"not_held_at_end"},
 }
+#: Causes that say only "a stream went quiet".
+SILENT = {"stack_silent", "camera_silent", "policy_stale"}
 
 
 def tex(s):
@@ -79,9 +81,19 @@ def main():
     # (ties go to stack_silent, which the monitor steps first).
     stopped = [r for r in rows if r["label_reason"] == "controller_stopped"]
     cam_first = sum(r["cause"] == "camera_silent" for r in stopped)
-    # Trivial baseline: the harness ended the episode before the 25 s horizon. The 0.1 s
-    # tolerance keeps a full-length episode missing its final 10 Hz record "full".
-    early = sum(float(r["label_seconds"]) < HORIZON_S - 0.1 for r in rows)
+    # Trivial baseline: the harness ended the episode early. Durations split cleanly:
+    # every non-time-limit episode ends by `short_max`, every time-limit one runs at
+    # least `full_min`, so any cut between the two gives the same count.
+    secs = [(float(r["label_seconds"]), r["label_reason"]) for r in rows]
+    short_max = max(s for s, why in secs if why != "time_limit")
+    full_min = min(s for s, why in secs if why == "time_limit")
+    assert short_max < full_min, "no clean duration gap: pick the baseline cut by hand"
+    early = sum(s < full_min for s, _ in secs)
+    silent = sum(r["cause"] in SILENT for r in rows)
+    strict_prose = "; ".join(
+        f"\\texttt{{{tex(k)}}} $\\mapsto$ " + " or ".join(f"\\texttt{{{tex(c)}}}" for c in sorted(v))
+        for k, v in STRICT.items())
+    (OUT / "e2_strict.tex").write_text(strict_prose + "\n", encoding="utf-8")
     agree = sum(r["agrees"] == "True" for r in rows)
     rej = [r for r in rows if r["manual_reject"]]
     rej_success = sum(r["verdict"] == "SUCCESS" for r in rej)
@@ -99,6 +111,9 @@ def main():
         f"\\newcommand{{\\nRejectsPassed}}{{{rej_success}}}",
         f"\\newcommand{{\\nStrict}}{{{strict}}}",
         f"\\newcommand{{\\nEarly}}{{{early}}}",
+        f"\\newcommand{{\\shortMax}}{{{short_max:.1f}}}",
+        f"\\newcommand{{\\fullMin}}{{{full_min:.1f}}}",
+        f"\\newcommand{{\\nSilent}}{{{silent}}}",
         f"\\newcommand{{\\leadStoppedCamera}}{{{cam_first}}}",
         f"\\newcommand{{\\nStopped}}{{{len(stopped)}}}",
         f"\\newcommand{{\\leadFallenMin}}{{{lead['bottle_fallen'][1]:.1f}}}",

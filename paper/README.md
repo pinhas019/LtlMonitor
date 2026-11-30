@@ -26,11 +26,12 @@ python3 paper/experiments/make_tables.py
 - `IEEEtran.cls` is v1.7a, copied from the RSS paper: replace it with v1.8b from CTAN.
 - The draft uses `ieeetr.bst` (TeX Live medium has no `IEEEtran.bst`): switch to `IEEEtran.bst`.
 - Bib entries under "Added for this paper" were verified 2026-11-30 (Crossref DOI, or the PMLR/NeurIPS/RSS/arXiv page). Author names were checked in full against Crossref. FAIL-Detect, SONIC, DoReMi and GR00T use `and others`: fill the full author lists before submission. DoReMi has no verified venue yet (arXiv only).
-- E2 reports three numbers: recall (`\nCaught`), the trivial baseline "episode ended before 25 s" (`\nEarly`), and strict vs lenient cause agreement (`\nStrict`, `\nAgree`). The `STRICT` map in `experiments/make_tables.py` defines strict; both maps were written after the labels were seen.
+- E2 reports three numbers: recall (`\nCaught`), the trivial baseline "the harness ended the episode early" (`\nEarly`, cut anywhere in the clean gap `\shortMax`..`\fullMin`; the script asserts the gap exists), and exact vs lenient cause agreement (`\nStrict`, `\nAgree`). The `STRICT` map in `experiments/make_tables.py` defines "exact" and is also rendered into the text (`tables/e2_strict.tex`); both maps were written after the labels were seen.
 - Every `\todo{}`: authors, the 93 successful episodes (false-alarm rate), E1 (nav and real G1), E3 (image channel), E4 (overhead), the ROS-services replay check, the Spot determinism check on load, the evaluator consuming ticks in the live services.
 - The numbers are optimistic until a held-out split exists: the spec's author saw the labels. See `docs/black_box_episodes.md`.
 
 ## Adversarial review loop
 
 - Pass 1 of 3 done (semantics, baseline, strict agreement, generated mode table).
-- Pass 2 of 3 done (bib verified, Related Work: STL/RTAMT, execution monitoring, FAIL-Detect, SAFE, ROSMonitoring 2.0). Next: wording pass, then ask the user.
+- Pass 2 of 3 done (bib verified, Related Work: STL/RTAMT, execution monitoring, FAIL-Detect, SAFE, ROSMonitoring 2.0). 
+- Pass 3 of 3 done (claims each hold without their TODO; offline replay and ground-truth caveats up front; baseline = clean duration gap, 102; exact/lenient agreement; terms defined; Luckcuck year = print year). Waiting on the user: title, contribution 3, a temporal property, the exact map, page budget.

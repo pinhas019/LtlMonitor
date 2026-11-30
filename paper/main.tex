@@ -38,67 +38,67 @@ cannot read. We present \sys{}, a runtime monitor that needs none of it: its onl
 a plain-text skill description, a sensor scheme that says what each topic publishes, and the
 topic data itself. From the scheme an engineer writes a declarative \emph{adapter} (one per
 robot), and from the description a \emph{specification} of atomic propositions, linear
-temporal logic (LTL) formulas and named failure modes (one per skill); both are checked
-mechanically against each other. Each formula is compiled into a deterministic B\"uchi
-automaton and stepped exactly once per clock tick, so the verdict is a deterministic
-function of the timestamped observation stream and does not depend on replay speed. On
-\nEpisodes{} failed episodes of a simulated Unitree G1 grasping a bottle, recorded from a
-GR00T + whole-body-controller + residual-RL stack and replayed as topics, \sys{} flags
-\nCaught{} as failures, against \nEarly{} for the trivial rule ``the episode ended early''.
-Of the \nMissed{} it calls successful, \nRejectsPassed{} pass the simulator's physical
-success test and were rejected by a human only for looking unrealistic on video, and one
-carries contradictory labels. With failed episodes only, no false-alarm rate is reported yet. \todo{one sentence on successes and precision once the 93 successful
+temporal logic (LTL) formulas and named failure modes (one per skill); the spec is checked
+on load to use only keys the adapter provides. Observations are folded per clock tick and
+each formula's deterministic B\"uchi automaton takes exactly one step per tick, so the
+verdict is a function of the timestamped samples alone, whatever the replay speed. We
+replay offline \nEpisodes{} failed episodes of a simulated Unitree G1 grasping a bottle,
+recorded from a GR00T + whole-body-controller + residual-RL stack, with the bottle pose and
+hand contact forces taken from simulator ground truth. \sys{} flags \nCaught{} as
+failures, against \nEarly{} for the trivial rule ``the episode ended early'', and names the
+labelled cause itself in \nStrict{}. All \nRejectsPassed{} episodes rejected by a human
+only for looking unrealistic on video pass the spec, as they pass the simulator's own
+success test. With failed episodes only, no false-alarm rate is reported yet. \todo{one sentence on successes and precision once the 93 successful
 episodes are evaluated; one sentence on the real-robot deployment.}
 \end{abstract}
 
 \begin{IEEEkeywords}
-Humanoid robots, failure detection and recovery, formal methods in robotics, software
-architecture for robotic and automation.
+Humanoid robot systems, failure detection and recovery, formal methods in robotics and
+automation, software architecture for robotic and automation.
+\todo{check each keyword against the current RA-L keyword list.}
 \end{IEEEkeywords}
 
 % =========================================================================
 \section{Introduction}
 \IEEEPARstart{A}{} humanoid that picks up a bottle reports almost nothing about how the
-attempt is going. A learned policy emits joint targets, not a progress estimate, and its
-self-assessment, where it has one, is the least trustworthy signal on the robot. Yet someone
-has to decide, while the attempt runs, whether the bottle was knocked over, whether the
-controller stopped, or whether the hand simply never closed. In integration work that
-someone usually cannot read the policy's code. What they can always do is subscribe to
-topics.
+attempt is going. A learned policy emits joint targets, not a progress estimate, and
+whatever confidence it reports is produced by the same model whose failures it should
+reveal. Yet someone has to decide, while the attempt runs, whether the bottle was knocked
+over, whether the controller stopped, or whether the hand simply never closed. In
+integration work that person (the \emph{integrator}) often cannot read the policy's code.
+What they can usually do is subscribe to its topics.
 
 Runtime verification (RV) offers the right shape of answer: a formal property, a monitor
 synthesised from it, and a verdict computed over the observed trace~\cite{leucker2009brief,
 bauer2011ltl}. Robotic RV frameworks exist~\cite{huang2014rosrv,ferrando2020rosmonitoring},
-and observe topics, but their properties are written directly against one system's message
-fields, so the robot-specific and the skill-specific parts of a property are not separated:
-moving the same skill to a new robot means rewriting it. Learned-policy failure
+and observe topics, but a monitor is configured against one system's topics and message
+fields, with no layer that separates what is robot-specific from what is
+skill-specific. Learned-policy failure
 detectors~\cite{agia2024sentinel,xu2025faildetect,gu2025safe} come from the other
-direction: they are general over tasks, but they need access to the policy and data to
-calibrate on, and they return a failure score rather than a named cause an operator can
-act on.
+direction: they are general over tasks, but they need the policy's internals or rollouts
+to train or calibrate on, and they return a score or a broad failure category rather than
+a task-specific cause.
 
 We argue the two can meet if the monitor is \emph{split at the right seam}. Everything
 about the robot (which topics exist, which field means what, at what rate) belongs in a
 per-robot adapter written from a sensor scheme. Everything about the skill (what progress
 looks like, what must never happen) belongs in a per-skill specification written from a
-description. The engine between them is the same for every robot and every skill.
+description. The engine between them is meant to stay the same across robots and skills.
 
 \noindent\textbf{Contributions.}
 \begin{enumerate}
 \item A black-box monitoring architecture whose only inputs are a skill description, a
-      sensor scheme and topic data, with mechanical checks that the adapter reads only what
-      the scheme declares and the specification only what the adapter provides
-      (Sec.~\ref{sec:arch}).
+      sensor scheme and topic data, split into a per-robot adapter and a per-skill
+      specification, with a load-time check that the specification uses only keys the
+      adapter provides (Sec.~\ref{sec:arch}).
 \item A tick-synchronous engine: deterministic B\"uchi automata stepped once per tick over
       windowed observations with explicit freshness, so silence is an observable, and
       named failure modes that report a cause and a detection time (Sec.~\ref{sec:formal}).
-\item An engine designed to stay unchanged across skills and embodiments; here it runs a
-      grasping spec over a new humanoid adapter without engine changes
-      (Sec.~\ref{sec:eval}). \todo{E1: the navigation spec over the other adapters and the
-      real G1 are not yet evaluated; until they are, this is a design goal, not a result.}
-\item A failure-detection evaluation on \nEpisodes{} recorded humanoid grasp episodes
-      replayed as topics, with a trivial baseline, a strict and a lenient cause agreement,
-      and the failures that pose and force data do not reveal (Sec.~\ref{sec:eval}).
+\item An offline failure-detection evaluation on \nEpisodes{} recorded humanoid grasp
+      episodes, with a trivial baseline, exact and lenient cause agreement, and an
+      analysis of the failures this spec does not catch (Sec.~\ref{sec:eval}).
+      \todo{E1, other skills and embodiments with the engine unchanged, would be a further
+      contribution once run; it is not claimed here.}
 \end{enumerate}
 
 % =========================================================================
@@ -128,9 +128,9 @@ ROS integration. Our atomic propositions are thresholds over real values, so eve
 mode in Table~\ref{tab:modes} is expressible in STL, and a robustness margin would say how
 close an episode came to a threshold, which our Boolean verdict does not. For the spec in
 this paper the choice of logic does not matter: every mode is a threshold that must hold
-at every tick, and an STL monitor would raise the same verdicts at the same ticks. LTL
-matters only for properties with temporal structure between discrete events, which this
-case study does not yet exercise (Sec.~\ref{sec:formal}).
+at every tick, and an STL monitor sampled at the same ticks would raise the same verdicts.
+The contribution here is not the logic but the adapter/spec split and the clocked
+observation model around it, which an STL back end could equally use.
 
 \noindent\textbf{Skills and self-adaptation.} Skill platforms such as
 SkiROS2~\cite{mayr2023skiros2} attach pre- and postconditions to skills in the
@@ -143,18 +143,20 @@ only its topics.
 
 \noindent\textbf{Execution monitoring and fault diagnosis.} Execution monitoring in
 robotics~\cite{pettersson2005survey} and fault detection and diagnosis in robotic
-systems~\cite{khalastchi2018fdd} are mature fields with surveys of their own. In their
-terms \sys{} is a hand-written, rule-based detector; what is particular to it is that its
-rules describe the \emph{skill's} observable outcome, written from a description, rather
-than the robot's dynamics or its nominal sensor behaviour.
+systems~\cite{khalastchi2018fdd} are mature fields. Unlike a detector that flags a
+component deviating from its nominal behaviour, \sys{} models the task: its rules describe the
+\emph{skill's} observable outcome, written from a description, so it detects a failed
+grasp even when every component behaves nominally, and says nothing about a component
+fault that leaves the grasp intact.
 
 \noindent\textbf{Monitors generated from language.} Closest to our future work are
 systems in which a language model writes the monitor. DoReMi~\cite{guo2023doremi} has a
 language model emit constraints for each planned step and a vision-language model check
 them during execution, triggering a re-plan on violation; Code-as-Monitor~\cite{zhou2025cam}
 has a vision-language model write code that checks spatio-temporal constraints, both
-reactively and proactively. Both check visual constraints for a planner that can act on
-them; \sys{} checks formal properties over arbitrary topics, without a planner, and its
+reactively and proactively. Both work from real camera images, which \sys{}'s grasp spec
+does not yet use, and both serve a planner that acts on a violation. \sys{} checks
+formal properties over whatever topics the scheme declares, without a planner, and its
 spec is currently written by a person.
 
 \noindent\textbf{Failure detection for learned policies.} Detectors for learned policies
@@ -164,14 +166,17 @@ samples, from task-progression failures, found by a vision-language model;
 FAIL-Detect~\cite{xu2025faildetect} distils the policy's inputs and outputs into scores
 learned from successful rollouts only and thresholds them with conformal prediction; and
 SAFE~\cite{gu2025safe} reads a VLA's internal features. They are task-general and need no
-hand-written spec, but they need access to the policy (to sample it, or to its inputs,
-outputs or features) and data to train or calibrate on, and they report a score or a broad
+hand-written spec, but Sentinel must be able to resample the policy and SAFE must read its
+features, and all three need rollouts to train or calibrate on; FAIL-Detect's inputs and
+outputs are observable, so it is the closest to black-box. They report a score or a broad
 failure category rather than a task-specific cause.
 REFLECT~\cite{liu2023reflect} is closer to diagnosis: a language model explains a failure
 from a summary of multisensory data, and proposes a correction. \sys{} is complementary:
-it needs neither the policy nor training data, at the price of a spec. Synthesis from
-temporal logic~\cite{kressgazit2018synthesis} goes the other way, constructing controllers
-that are correct by design; we only observe.
+it needs neither the policy nor training data, at the price of a spec.
+
+\noindent\textbf{Synthesis.} Reactive synthesis from temporal
+logic~\cite{kressgazit2018synthesis} goes the other way, constructing controllers that are
+correct by design; we only observe a controller we did not build.
 
 % =========================================================================
 \section{Formal Model}\label{sec:formal}
@@ -182,10 +187,12 @@ all samples that arrived in $((k-1)\Delta, k\Delta]$ are folded per key by a dec
 (\texttt{last}, \texttt{min}, \texttt{max}, \dots) into the observation $o_k$. Keys with no
 sample hold their previous value, and per-source freshness says whether a value is current
 or held: a source is \emph{fresh} at tick $k$ if its last sample is younger than a
-declared $\delta$ ($1$\,s here), and every source starts fresh at $t=0$, so a source that
-never publishes goes stale at $\delta$. Before a key's first sample it takes a declared
+declared maximum age $a_{\max}$ ($1$\,s here), and every source starts fresh at $t=0$, so a
+source that never publishes goes stale at $a_{\max}$. Before a key's first sample it takes a declared
 default. The tick never waits for data, and a tick with no data is the one that must report
-it. Exactly one automaton step happens per tick, so $\mathbf{X}$ means ``$\Delta$ later''.
+it. The trace $\sigma = \sigma_0\sigma_1\dots$ is the sequence of AP valuations, one
+per tick. Exactly one automaton step happens per tick, so $\mathbf{X}$ means
+``$\Delta$ later''.
 The observation sequence is therefore a deterministic function of the timestamped samples,
 and a replay at any speed produces the same trace; arrival \emph{times} matter (that is how
 silence is detected), arrival \emph{rates} relative to the wall clock do not.
@@ -193,40 +200,44 @@ silence is detected), arrival \emph{rates} relative to the wall clock do not.
 \noindent\textbf{Atomic propositions.} An AP $p$ is a rule
 $p(o_k) = \llbracket e_p \rrbracket_{o_k}$, where $e_p$ is a side-effect-free expression over
 adapter keys (e.g.\ \texttt{contact\_groups >= 2 and bottle\_lift\_m >= 0.10}). The set of
-keys a rule may use is fixed by the adapter's schema and checked when the spec is loaded.
+keys a rule may use is the adapter's declared key set, checked when the spec is loaded.
 
 \noindent\textbf{Formulas and verdicts.} Not every LTL formula has a deterministic B\"uchi
-automaton ($\mathbf{FG}\,p$ has none), so specs are restricted to a fragment that does:
-every failure mode is a safety formula $\mathbf{G}\,\psi$ with $\psi$ propositional, and
-progress properties are guarantee (co-safety) formulas such as
-$\mathbf{F}(a \wedge \mathbf{F}\,b)$. Each formula is translated with
+automaton ($\mathbf{FG}\,p$ has none), so the specs in this paper stay in a fragment that
+does: every failure mode is a safety formula $\mathbf{G}\,\psi$ with $\psi$
+propositional, and progress properties are guarantee (co-safety) formulas such as
+$\mathbf{F}(a \wedge \mathbf{F}\,b)$. The engine does not yet enforce the fragment. Each formula is translated with
 Spot~\cite{duretlutz2022spot} into a deterministic, complete, state-based B\"uchi automaton
 $\mathcal{A}_\varphi$. \todo{the loader asks Spot for determinism but does not yet reject a
 non-deterministic result; add the check.} After the prefix $\sigma_{0..k}$ the monitor for
-$\varphi$ is \textsc{Violated} when $\mathcal{A}_\varphi$ is in a rejecting sink (a state
-whose language is empty), so every continuation of the prefix violates $\varphi$. This is
+$\varphi$ is \textsc{Violated} when $\mathcal{A}_\varphi$ is in a rejecting sink: a
+non-accepting state whose only edge is a self-loop on \emph{true}. Such a state has an
+empty language, so every continuation of the prefix violates $\varphi$; the converse need
+not hold in general, but for the fragment above Spot's deterministic automata reach a
+rejecting sink exactly on a bad prefix. This is
 the ``bad prefix'' verdict of three-valued LTL monitoring~\cite{bauer2011ltl}, and for a
 safety formula it is reached exactly at the first tick where $\psi$ is false. The engine
 also reports \textsc{Accepted} while $\mathcal{A}_\varphi$ is in an accepting state and
 \textsc{Inconclusive} otherwise; these are display states, not verdicts (a safety monitor
 is \textsc{Accepted} from the first tick), and only \textsc{Violated} enters the episode
-verdict. Because a skill has a fixed horizon $T$ ($25$\,s here), the episode is judged on
-the finite trace up to $T$, in the spirit of finite-trace LTL
-semantics~\cite{bauer2010comparing}: the episode is a \textsc{Success} if no failure mode was violated and the
-terminal success condition $\tau^+$ holds at the last tick, and otherwise a
+verdict. Because a skill has a fixed horizon $T$ ($25$\,s here), the \emph{episode
+verdict} (as opposed to the per-formula status) is decided on the finite trace up to $T$:
+the episode is a \textsc{Success} if no failure mode was violated and the terminal
+predicate $\tau^+$ holds at the last tick, and otherwise a
 \textsc{Failure} whose cause is the earliest violated failure mode or, if none,
 \texttt{not\_held\_at\_end}.
 
-\noindent\textbf{Specification.} A spec $S = (P, \Phi, F, \Pi, \tau^+, \tau^-)$ holds APs $P$;
-progress properties $\Phi$; named failure modes $F$, each a formula with a name and a fault
-category; execution phases $\Pi$ with enter, exit, invariant and progress conditions and
-timing bounds; and terminal success and failure conditions. A failure mode is reported at
-the first tick its monitor is \textsc{Violated}. The category is a label the spec's author
+\noindent\textbf{Specification.} What decides a verdict in this paper is
+$S = (P, F, \tau^+)$: APs $P$; named failure modes $F$, each a formula with a name and a
+fault category; and the terminal predicate $\tau^+$. A failure mode is reported at the
+first tick its monitor is \textsc{Violated}. The category is a label the spec's author
 chooses for the operator, not a semantic class; this spec uses \textsc{Safety} and
-\textsc{Invariant} only. The evaluation below uses $P$, $F$ and $\tau^+$. Phases, $\Phi$'s
-verdict and $\tau^-$ are part of the spec format but do not affect any verdict here.
-In this spec every failure mode is $\mathbf{G}\,\psi$ with $\psi$ propositional, and
-$\tau^+$ implies $\Phi$'s goal, so a per-tick Boolean check would give identical verdicts:
+\textsc{Invariant} only. The spec format also holds progress properties, execution phases
+with timing bounds and a terminal failure predicate; they are monitored and displayed but
+do not affect any verdict here. In this spec every failure mode is $\mathbf{G}\,\psi$ with
+$\psi$ propositional, and $\tau^+$ implies the goal of the progress property
+$\mathbf{F}(\mathit{grasped} \wedge \mathbf{F}\,\mathit{held\_high})$, so a per-tick
+Boolean check would give identical verdicts:
 the automata are exercised but not needed by this case study. \todo{a property with real
 temporal structure (response or until, e.g.\ ``once lifted, grasped until set down'') to
 show where they are.} \todo{intervention ladder
@@ -255,9 +266,10 @@ CONTINUE $<$ WARN $<$ SLOW $<$ REPLAN $<$ HALT $<$ ABORT; shadow mode in this pa
 \draw (spec) -- (engine.west |- spec);
 \draw (engine) -- (verdict);
 \end{tikzpicture}
-\caption{Black-box monitoring. The grey documents are written by the system's owner; the topics are the system's own output. The
-adapter may read only what the scheme declares, and the spec only what the adapter provides;
-both are checked mechanically.}
+\caption{Black-box monitoring. The grey documents stand for the system owner's knowledge
+(in the case study the authors wrote both); the topics are the system's own output. The
+adapter is written to read only what the scheme declares, and the spec may use only what
+the adapter provides, which is checked on load.}
 \label{fig:arch}
 \end{figure}
 
@@ -268,26 +280,29 @@ does not state should not be guessed; it is returned to the system owner as a qu
 \emph{skill description} is the owner's plain-language account of the skill: what success
 means and what must never happen.
 
-\noindent\textbf{Adapter.} A JSON descriptor maps topic fields to schema keys through field
+\noindent\textbf{Adapter.} A JSON descriptor maps topic fields to declared keys through field
 paths and a small library of named extractors (array index, count above a threshold, tilt
 from a pose quaternion, change since the first sample). Anything that needs real arithmetic is a
 named function rather than more JSON. The descriptor is validated on load: a step that
 writes an undeclared key, an unknown fold policy or a mistyped argument is an error, not a
 silent default.
 
-\noindent\textbf{Engine and services.} An evaluator folds topic windows into observations and
-evaluates APs; a monitor steps the automata and publishes verdicts; a clock drives both.
-They exchange versioned JSON on \texttt{/monitor/*} topics. The monitor never reads an
-adapter and the evaluator never reads a spec, which is what lets one engine image serve
-every robot. \todo{in the current services the evaluator does not yet consume the clock's
+\noindent\textbf{Engine and services.} The live system is designed as three ROS services: an
+evaluator that folds topic windows into observations and evaluates APs, a monitor that
+steps the automata and publishes verdicts, and a clock that drives both. They exchange
+versioned JSON on \texttt{/monitor/*} topics. The monitor never reads an adapter and the
+evaluator never reads a spec, which is what is meant to let one engine image serve
+different robots. \todo{in the current services the evaluator does not yet consume the clock's
 ticks or fold windows; the per-tick fold exists only in the replay path below. Land it, or
 describe the services as designed. Tier-1 on robot / tier-2 on server; overhead E4.}
 
-\noindent\textbf{Replay.} A recorded episode is a sequence of messages on the topics the
-scheme declares, each with its arrival time. For evaluation we feed them, in arrival
-order and on the episode's simulation clock, through the same adapter, rule evaluation and
-automata classes the live services use, in one process. Since the trace depends only on the ticks,
-replay speed cannot change the verdict. \todo{run the same episodes through the ROS
+\noindent\textbf{Offline replay.} A recorded episode is a sequence of records on the
+topics the scheme declares, each stamped with the simulator's \texttt{sim\_time} (camera
+frames take the stamp of the state record received just before them). For evaluation we
+feed them in stamp order, in one process, through the same adapter, rule and automata
+classes the live services import. Since the trace depends only on the stamps, replay
+speed cannot change the verdict; transport delay and jitter on a live ROS graph are not
+modelled. \todo{run the same episodes through the ROS
 services (publish on the topics), and show the verdicts match.}
 
 % =========================================================================
@@ -329,8 +344,9 @@ lengths in m, angles in rad).}
 \section{Evaluation}\label{sec:eval}
 
 \noindent\textbf{Data.} 222 episodes (93 successful, 129 failed) recorded on 2026-11-10/11
-across two camera looks, two residual-RL scales and original and varied bottles. Labels come
-from the simulator's automatic test plus a human video review that rejected 7 automatically
+across two camera looks, two residual-RL scales and original and varied bottles by the
+\emph{harness}, the simulation script that runs, ends and labels each episode. Labels come
+from the harness's automatic test plus a human video review that rejected 7 automatically
 successful episodes as glitching. The monitor never sees the labels. Raw streams are
 currently available for the 129 failed episodes. \todo{evaluate the 93 successes: false
 alarms and precision.}
@@ -343,21 +359,23 @@ rate awaits the successful episodes. Recall is also partly built in: the spec's 
 written over the same simulator state the harness's own success test reads, so the
 question E2 answers is whether a spec written from the description recovers the harness's
 outcome and names its cause, not whether failures are hard to see. A trivial baseline makes
-this concrete: ``the episode ended before 25\,s'' (strictly: before 24.9\,s, so that a
-full-length episode with one dropped final record still counts as full) flags
-\nEarly{}/\nEpisodes{}, since the harness ends an episode early on most failures; one of
-them is a \texttt{time\_limit} episode that ended at 24.8\,s. What the monitor adds is the cause, the
-detection time, and the \texttt{time\_limit} episodes that run the full 25\,s.
+this concrete. Episode lengths split cleanly: every episode not labelled
+\texttt{time\_limit} ends by \shortMax\,s and every \texttt{time\_limit} episode runs at
+least \fullMin\,s, so ``the harness ended the episode early'' flags \nEarly{}/\nEpisodes{}
+for any cut in between. The \nSilent{} episodes whose cause is a silent stream are exactly
+this baseline plus the freshness window: each is flagged within 1.1\,s of the end of its
+recording. What the monitor adds over the baseline is the cause and detection time of the
+other episodes, and the \texttt{time\_limit} episodes that run the full 25\,s.
 
-Cause agreement depends on what counts as agreeing. Strictly, the first failure mode must
-name the labelled event itself (fallen $\mapsto$ knocked over or fell; stopped or blocked
-$\mapsto$ \texttt{stack\_silent} or \texttt{policy\_stale}; time limit $\mapsto$ not held
-at the end): \nStrict{}/\nEpisodes{}. Leniently, a symptom also counts (a fallen bottle
-first seen dropped or pushed; a stopped controller first seen as a silent camera):
+We call the dataset's failure reason the \emph{label} and the monitor's earliest violated
+failure mode the \emph{cause}. Cause agreement depends on what counts as agreeing. Under
+the \emph{exact} map the cause must name the labelled event itself (\input{tables/e2_strict}\unskip):
+\nStrict{}/\nEpisodes{}. Under the \emph{lenient} map a symptom also counts (a fallen
+bottle first seen dropped or pushed; a stopped controller first seen as a silent camera):
 \nAgree{}/\nEpisodes{}, i.e.\ every flagged episode. Both maps were written after the label
 counts had been seen. Most of the gap is \texttt{controller\_stopped}: these recordings end
 when the controller stops, so both streams fall silent together, and the camera, which
-publishes at 5--10\,Hz rather than 50\,Hz, goes stale strictly first in
+publishes at 5--10\,Hz rather than 50\,Hz, goes stale first (not tied) in
 \leadStoppedCamera{}/\nStopped{} of them. Which silence is
 reported first is therefore set by sample timing, not by the cause. \todo{report a stopped
 stack as one cause with its first silent source, rather than racing two modes.}
@@ -372,7 +390,7 @@ A stopped controller is flagged \lagStoppedMin--\lagStoppedMax\,s after the epis
 record. Each source's 1\,s freshness window expires 1\,s after that source's own last
 sample, and the camera's last frame precedes the last state record by up to a frame
 period, so the first silence is seen in under 1\,s from the end: detection latency for
-silence is set by $\delta$ and the sample rates, not by the engine.
+silence is set by $a_{\max}$ and the sample rates, not by the engine.
 
 \begin{table}[t]
 \centering
@@ -383,8 +401,8 @@ silence is set by $\delta$ and the sample rates, not by the engine.
 \end{table}
 
 \noindent\textbf{What this spec does not see.} Of the \nMissed{} \texttt{time\_limit}
-episodes the monitor calls successful, \nRejectsPassed{} are exactly the \nRejects{} human
-rejects. Physically they meet the success test; they were rejected because the motion
+episodes the monitor calls successful, \nRejectsPassed{} are the \nRejects{} human
+rejects, all of them. Physically they meet the success test; they were rejected because the motion
 looks unrealistic on video. The remaining one is labelled failed although its own outcome
 fields record a grasp held to the end; we report it as a labelling question rather than a
 detection. None of the spec's rules speaks about how the motion looks, so these misses are
@@ -422,8 +440,10 @@ owner's confirmation.
 \section{Conclusion}
 A monitor that sees only a description, a sensor scheme and topics recovers the outcome of
 \nCaught{} of \nEpisodes{} failed episodes of a learned humanoid grasping stack and names
-the labelled cause itself in \nStrict{}. Its misses are the episodes the description gives
-it no rule for. Whether it raises false alarms on successful episodes is still open. \todo{close with real-robot result.}
+the labelled cause itself in \nStrict{}. Of its \nMissed{} misses, \nRejects{} are episodes
+the description gives it no rule for and one is a labelling conflict. Most of its
+detections a trivial ``ended early'' rule also makes; its value on this data is the cause
+and the detection time. Whether it raises false alarms on successful episodes is still open. \todo{close with real-robot result.}
 
 \bibliographystyle{ieeetr} % draft: IEEEtran.bst is not in texlive-medium; use it for submission
 \bibliography{references}
