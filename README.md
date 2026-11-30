@@ -24,7 +24,7 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 
 | directory | what lives here | may import |
 |---|---|---|
-| `skill_monitor/core/` | **Logic.** Büchi automata, the spec-contract oracle, guard/geometry helpers. No ROS, no Tk, no network. | stdlib, spot |
+| `skill_monitor/core/` | **Logic.** Büchi automata, the phase machine (`phase_machine.py`, shared by the live monitor and the episode runner), the spec-contract oracle, guard/geometry helpers. No ROS, no Tk, no network. | stdlib, spot |
 | `skill_monitor/backend/` | **ROS layer.** Monitor + evaluator nodes. | core |
 | `skill_monitor/backend/adapters/` | The declarative adapter (msg lookup + decoders) and the older hand-written ones. | core |
 | `skill_monitor/adapters/` | One JSON **descriptor per embodiment**: sensor schema + which topic field feeds which key. Data, not code. | — |
@@ -89,7 +89,7 @@ python3 -m skill_monitor.frontend.skill_center --mock --mock-llm   # …and no L
 python3 -m skill_monitor.backend.monitor_node   --formulas-file skill_monitor/specs/formulas_g1.json --passive
 python3 -m skill_monitor.backend.evaluator_node --adapter real_g1
 python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv --traces traces/  # needs spot
-python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # episode GUI, :8092
+python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # per-episode monitor, verdicts, topics, spec :8092
 python3 -m skill_monitor.sim.episodes play <ep_dir>                          # needs rclpy
 docker compose -p smep -f deploy/docker-compose.episode.yml up -d clock evaluator monitor console  # live chain + console :8080
 EPISODE=<ep dir under Frames/> docker compose -p smep -f deploy/docker-compose.episode.yml run --rm player

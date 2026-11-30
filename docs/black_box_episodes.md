@@ -176,51 +176,83 @@ docker compose -p smep -f deploy/docker-compose.episode.yml down      # when don
   - The evaluator ran at a fixed 1 Hz. It now runs at the descriptor's `tick_hz`; the
     navigation descriptors declare none, so they keep 1 Hz.
 
-## The viewer
+## The viewer: every episode, with the monitor, its verdicts, topics and spec
 
-![episode viewer on a knocked-over bottle](img/episode_viewer.png)
+```bash
+python3 -m skill_monitor.sim.viewer <dataset_dir> --results <out>/results.csv --traces <out>/traces
+# open http://127.0.0.1:8092
+```
+
+`episodes eval --traces` writes one trace per episode, plus `monitor.json` with what
+every episode was judged against: the spec, each formula's automaton graph (from Spot),
+the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
+
+![viewer, overview tab](img/episode_viewer.png)
 
 - **Left:** every episode, with the monitor's verdict, its cause and detection time, and
-  the dataset label. You can filter by label, verdict and whether the cause agrees, or
-  search by path.
-- **Top:** the monitor's verdict next to the dataset label. The label is marked as joined
-  after the run, because the monitor never sees it.
-- **Camera:** the head-camera frame at the current tick. The recorded JPEGs have R and B
-  swapped; the page decodes each frame onto a canvas and swaps the two channels there
-  (the files are untouched). Before any frame has arrived it shows the first one.
-- **At this tick:** every sensor value the adapter produced, and the formulas violated
-  so far.
-- **Timeline:** lift, tilt, contact groups and shift as lines. Below them, every AP
-  (green = true), then every failure mode and property (red from the tick the monitor
-  ruled it violated). Click to seek, or ▶ to play at real time.
-- **Deep link:** `#ep=<episode path>&t=<seconds>` opens an episode at a time. The URL
-  updates as you pick one, so it can be pasted to someone else.
+  the dataset label. Filter by label, verdict and whether the cause agrees, or search
+  by path.
+- **Top, on every tab:** the episode's verdict, the verdict and phase at the current tick,
+  and the dataset label (marked as joined after the run; the monitor never sees it).
+  One time scrubber with ▶ (real time) drives all tabs.
+- **Overview:**
+  - The head camera at this tick. The recorded JPEGs have R and B swapped; the page
+    swaps them back on a canvas, and the files are untouched.
+  - Every sensor value.
+  - A timeline: phase band, signals, every AP (green = true), then every formula and
+    phase fault (red from the tick it is violated). Click it to seek.
+- **Monitor:**
+  - The verdict and phase at this tick, with the step count against its bound and the
+    progress misses.
+  - The faults so far.
+  - Every formula's Büchi automaton, drawn from Spot's graph: the current state is
+    filled, visited states are shaded, accepting states have a double ring and sinks
+    are squares.
+- **Topics:**
+  - Each raw topic with its type, expected rate, messages this tick and in total, and
+    the age of its last message (red past the freshness window).
+  - The last message itself; for the camera, the frame.
+  - The list of fields withheld from the monitor.
+- **Spec:**
+  - The skill, its APs (rule, meaning and value now), properties and failure modes
+    (status now), execution phases and end-of-episode conditions.
+  - The adapter's keys, with their values now.
+- **Deep link:** `#ep=<path>&t=<s>&tab=<overview|monitor|topics|spec>`. The URL follows
+  the page, so it can be pasted to someone.
+
+![viewer, monitor tab](img/episode_viewer_monitor.png)
 
 The viewer is read-only, binds to 127.0.0.1, and serves only the page, the results, the
 traces and JPEGs under the dataset dir.
 
-It is a separate page from the live console (`frontend/web.py`). The console renders
-a live stream with no episode list and no scrubbing. Feeding it recorded episodes means
-running `play` through the ROS path, which has the freshness gap described below.
+**Offline, the run continues after the first fault**, so the timeline shows everything
+that went wrong. The live monitor goes idle at the first fault instead; the episode's
+verdict and cause are the first fault in both.
+
+It is a separate page from the live console (`frontend/web.py`, the section above): the
+console shows one run as it happens, the viewer every recorded run with scrubbing.
 
 ### Result on raw topics only (2026-11-30, 129 failed episodes with raw data)
 
+The offline runner steps the same phase machine as the live monitor
+(`core/phase_machine.py`), and phase faults count as failures, as they do live.
+
 | dataset reason | n | monitor cause |
 |---|---|---|
-| `bottle_fallen` | 53 | camera_silent 43, sensors_silent 10 |
+| `bottle_fallen` | 53 | phase:Hold:progress 36 (grasp lost), camera_silent 15, sensors_silent 2 |
 | `controller_stopped` | 46 | camera_silent 34, sensors_silent 12 |
-| `time_limit` (failed) | 27 | not_held_at_end 18, **SUCCESS 9** |
+| `time_limit` (failed) | 27 | phase:Reach:timeout 14 (never grasped), phase:Hold:progress 5, **SUCCESS 8** |
 | `tracking_blocked` | 2 | sensors_silent 2 |
-| `recorder_closed` | 1 | sensors_silent 1 |
+| `recorder_closed` | 1 | phase:Hold:progress 1 |
 
-- **Flagged:** 120 of 129, but read the next point before quoting that.
-- **Falls are not detected yet.** All 53 `bottle_fallen` episodes are flagged only because
-  the harness stops recording about a second after the fall, so the topics go quiet.
-  Without the camera the monitor cannot see the bottle. On a robot that keeps
-  publishing after a fall, these would pass.
-- **9 "SUCCESS":** the 7 manual rejects, the contradictory `2213__tapered…/ep_0001`, and
-  and `2241__hex-6.5x18.2cm-0.59kg__held1of3/ep_0001`, which ends with two contact sensors
-  pressed (labelled a failure; without the camera the monitor cannot tell what the hand holds).
+- **Flagged:** 121 of 129.
+- **Falls:** 36 of the 53 are caught by their effect on the contact sensors: the grasp
+  goes away while the Hold phase requires it, at least 0.6 s (median 1.1 s) before the
+  recording ends. The other 17 are caught only because the recording stops. The
+  monitor cannot see the bottle until the camera is used.
+- **8 "SUCCESS":** the 7 manual rejects and the contradictory `2213__tapered…/ep_0001`.
+- **"Cause agrees" is 103/129** under the hand-made `AGREES` map (written after seeing the
+  labels); a fall agrees only through `phase:Hold:progress`.
 - **No false-alarm rate:** every episode here failed (see below).
 
 **Superseded:** an earlier run used the bottle's simulator pose and the stack's outputs,

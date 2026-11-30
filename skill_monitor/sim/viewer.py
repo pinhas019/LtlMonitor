@@ -1,4 +1,5 @@
-"""Episode viewer: browse the monitor's run over recorded episodes, tick by tick.
+"""Episode viewer: the monitor's run over each recorded episode, tick by tick --
+verdict, phase, automata, raw topics and the spec they were judged against.
 
     python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/
     # then open http://127.0.0.1:8092
@@ -53,6 +54,10 @@ def make_handler(data: Path, results: Path, traces: Path):
             if u.path == "/api/episodes":
                 with open(results, encoding="utf-8") as f:
                     return self._json(list(csv.DictReader(f)))
+            if u.path == "/api/monitor":
+                p = inside(traces, "monitor.json")
+                return self._send(p.read_bytes(), "application/json") if p \
+                    else self._send(b"{}", "application/json")
             if u.path == "/api/trace":
                 p = inside(traces, trace_name(q.get("ep", "")))
                 return self._send(p.read_bytes(), "application/json") if p \

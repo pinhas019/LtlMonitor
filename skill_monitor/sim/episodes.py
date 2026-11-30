@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 from skill_monitor.backend.adapters.base import Freshness
-from skill_monitor.core import adapter_spec, spec_contract
+from skill_monitor.core import adapter_spec, phase_machine, spec_contract
 
 ADAPTER = "g1_pick_place_sim"
 SPEC = Path(__file__).resolve().parent.parent / "specs" / "formulas_g1_bottle_grab.json"
@@ -106,10 +106,27 @@ def make_monitor(spec: dict):
                             description=m.get("description", "")) for m in fms])
 
 
+def _rounded(v):
+    """A message for the trace: floats to 4 places, so 250 ticks of joint states stay small."""
+    if isinstance(v, float):
+        return round(v, 4)
+    if isinstance(v, dict):
+        return {k: _rounded(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_rounded(x) for x in v]
+    return v
+
+
 def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None) -> dict:
     """Tick the monitor over one episode. `monitor.step(aps) -> {name: status}`.
 
-    `trace`, if a list, gets one row per tick: t, sensor values, APs, statuses."""
+    Per tick: fold the messages that arrived, close the adapter's window, evaluate the
+    APs, step every automaton AND the spec's phase machine (`core.phase_machine`, the
+    one the live monitor steps). Phase faults count as failures, as they do live.
+
+    `trace`, if a list, gets one row per tick: t, phase, verdict, sensor values, APs,
+    each formula's status and automaton state, and each raw topic's last message, age
+    and message count -- what the viewer draws."""
     adapter = adapter or adapter_spec.load(ADAPTER)
     adapter.reset()
     state = adapter_spec.SensorState(adapter)
@@ -118,28 +135,59 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
                       clock=lambda: now[0])
     for s in adapter.sources:   # a source gets the same window for its FIRST message
         fresh.stamp(s.id)
+    phases = phase_machine.PhaseMachine()
     failure_names = {m["name"] for m in spec.get("named_failure_modes", [])}
     dt = 1.0 / adapter.tick_hz
-    first_violation, aps, i, k = {}, {}, 0, 0
+    first_violation, phase_faults, aps, i, k = {}, {}, {}, 0, 0
+    last_msg, last_t, count = {}, {}, {}
     while k * dt <= horizon_s + 1e-9:
         t = k * dt
+        n = dict.fromkeys(last_t, 0)
         while i < len(evts) and evts[i][0] <= t:
-            now[0] = evts[i][0]
-            state.update(evts[i][1], evts[i][2])
-            fresh.stamp(evts[i][1])
+            et, sid, msg = evts[i]
+            now[0] = et
+            state.update(sid, msg)
+            fresh.stamp(sid)
+            last_msg[sid], last_t[sid] = msg, et
+            n[sid] = n.get(sid, 0) + 1
+            count[sid] = count.get(sid, 0) + 1
             i += 1
         now[0] = t
         sensor = state.tick(t)
         sensor.update(adapter.freshness_keys(fresh.stale_sources()))
         aps = ap_values(spec, sensor)
-        statuses = {n: getattr(s, "name", s) for n, s in monitor.step(aps).items()}
+        statuses = {n_: getattr(s_, "name", s_) for n_, s_ in monitor.step(aps).items()}
         for name, status in statuses.items():
             if status == "VIOLATED":
                 first_violation.setdefault(name, round(t, 2))
+        phase, fault = phases.step(spec.get("execution_phases"), aps)
+        if fault:
+            phase_faults.setdefault(fault["name"], round(t, 2))
         if trace is not None:
-            trace.append({"t": round(t, 2), "sensor": sensor, "aps": aps, "status": statuses})
+            automata = {m.name: m.current_state for m in getattr(monitor, "monitors", [])}
+            ex = spec.get("execution_phases") or []
+            violated = any(v == "VIOLATED" for v in statuses.values()) or bool(phase_faults)
+            trace.append({
+                "t": round(t, 2), "sensor": sensor, "aps": aps, "status": statuses,
+                "automata": automata,
+                "verdict": "VIOLATED" if violated else
+                           "SATISFIED" if statuses and all(v == "ACCEPTED" for v in statuses.values())
+                           else "UNDECIDED",
+                "phase": {"name": phase, "index": phases.idx, "steps": phases.step_count,
+                          "max_steps": (ex[phases.idx].get("timing_bounds") or {}).get("max_steps")
+                          if 0 <= phases.idx < len(ex) else None,
+                          "progress_misses": phases.violation_count,
+                          "fault": fault and fault["reason"]},
+                "faults": dict(phase_faults),
+                "topics": {sid: {"n": n.get(sid, 0), "total": count[sid],
+                                 "age_s": round(t - last_t[sid], 2),
+                                 "msg": (Path(last_msg[sid]["file"]).name if sid == "camera"
+                                         else _rounded(last_msg[sid]))}
+                           for sid in last_t},
+            })
         k += 1
-    faults = {n: t for n, t in first_violation.items() if n in failure_names}
+    faults = {n_: t_ for n_, t_ in first_violation.items() if n_ in failure_names}
+    faults.update(phase_faults)
     held = bool(eval(spec["horizon_success"]["condition"], {"__builtins__": {}}, aps))
     if faults:
         first = min(faults, key=faults.get)
@@ -169,15 +217,16 @@ def labels(root) -> dict:
     return out
 
 
-#: Which monitor causes count as agreeing with each dataset reason.
-#: Raw topics only: nothing here sees the bottle yet, so `bottle_fallen` has no cause
-#: that agrees with it until camera perception lands.
+#: Which monitor causes count as agreeing with each dataset reason. Written by hand
+#: after the label counts were seen. Raw topics only: the bottle itself is not seen yet,
+#: so a fall agrees only through its consequence on the contact sensors -- the Hold
+#: phase's grasp going away (`phase:Hold:progress`).
 AGREES = {
-    "bottle_fallen": set(),
+    "bottle_fallen": {"phase:Hold:progress"},
     "controller_stopped": {"sensors_silent", "camera_silent"},
     "tracking_blocked": {"sensors_silent", "camera_silent"},
     "recorder_closed": {"sensors_silent", "camera_silent"},
-    "time_limit": {"not_held_at_end"},
+    "time_limit": {"not_held_at_end", "phase:Reach:timeout", "phase:Hold:progress"},
 }
 
 
@@ -186,11 +235,30 @@ def trace_name(rel: str) -> str:
     return rel.replace("/", "__") + ".json"
 
 
+SCHEME = SPEC.parent / "descriptions" / "g1_sim_sensors.json"
+
+
+def write_context(trace_dir, spec: dict, monitor) -> None:
+    """`monitor.json` beside the traces: what every episode was judged against -- the
+    spec, each formula's automaton graph (from Spot, when the monitor has one), the
+    adapter and the sensor scheme. The viewer draws its Spec, Monitor and Topics panes
+    from it."""
+    graphs = monitor.graphs() if hasattr(monitor, "graphs") else []
+    adapter = adapter_spec.load(ADAPTER)
+    Path(trace_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(trace_dir) / "monitor.json", "w", encoding="utf-8") as f:
+        json.dump({"spec": spec, "automata": graphs, "adapter": adapter.manifest(),
+                   "scheme": json.load(open(SCHEME, encoding="utf-8")),
+                   "horizon_s": HORIZON_S, "fresh_s": FRESH_S}, f, indent=1, default=str)
+
+
 def evaluate(root, out_csv=None, make=make_monitor, spec=None, trace_dir=None) -> list:
     """`trace_dir`: also write each episode's per-tick trace there, for the viewer."""
     spec = spec or json.load(open(SPEC, encoding="utf-8"))
     truth = labels(root)
     rows = []
+    if trace_dir:
+        write_context(trace_dir, spec, make(spec))
     for ep in episode_dirs(root):
         rel = str(ep.relative_to(root))
         lab = truth.get(rel, {})

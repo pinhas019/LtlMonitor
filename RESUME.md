@@ -22,6 +22,10 @@ the camera: classic vision + a VLM over the OpenAI API (prompt generated from th
 structured JSON answer). Dashboard = the existing live console (`frontend/web.py`).
 Enforced by `raw_messages()` in `sim/episodes.py` and tests in `tests/test_g1_bottle_grab.py`.
 The 121/129 numbers (and the paper's tables) used the bottle pose: superseded.
+Viewer :8092 shows per episode: verdict + phase per tick, Spot automata with current state,
+raw topics (last message, age, rate), spec with live values. Phase machine moved to
+`core/phase_machine.py` (one implementation, live + offline). Raw-topic result: 121/129, falls
+caught via grasp loss in 36/53. Traces: output/episodes_monitor (eval --traces).
 Live chain works: `deploy/docker-compose.episode.yml` (player → evaluator → monitor → console
 :8080), checked on one episode, with phases, automata and camera echo visible. Next: camera
 perception (needs OPENAI_API_KEY from the operator + model choice), re-run, paper numbers.
