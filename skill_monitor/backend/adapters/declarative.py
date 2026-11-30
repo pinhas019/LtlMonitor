@@ -115,7 +115,9 @@ class DeclarativeAdapter(SensorAdapter):
         return self._echo.take()
 
     def get_sensor_eval(self) -> dict:
-        return self.validate_sensor_eval(self.state.sensor_eval())
+        values = {**self.state.sensor_eval(),
+                  **self.spec.freshness_keys(self._fresh.stale_sources())}
+        return self.validate_sensor_eval(values)
 
     def stale_sources(self) -> tuple:
         return self._fresh.stale_sources()

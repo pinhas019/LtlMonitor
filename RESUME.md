@@ -15,6 +15,14 @@ a sensor scheme (JSON or free text) and topic data, and **never the system's cod
 That includes awesome-humanoid: no clone, no submodule, no reading its source. If an API
 detail is missing, ask the operator, who approves it by hand.
 
+**Second rule (2026-11-30, do not re-litigate): RAW SENSOR TOPICS ONLY.** Camera, joint
+encoders, IMU gravity, odometry (`root`), hand contact forces. Never the bottle's sim
+pose, never stack outputs (controller_mode, vla_*, rl.*). The bottle is perceived from
+the camera: classic vision + a VLM over the OpenAI API (prompt generated from the spec,
+structured JSON answer). Dashboard = the existing live console (`frontend/web.py`).
+Enforced by `raw_messages()` in `sim/episodes.py` and tests in `tests/test_g1_bottle_grab.py`.
+The 121/129 numbers (and the paper's tables) used the bottle pose: superseded.
+
 - Branch `integration/humanoid-episodes` (off `dev`), unpushed.
 - Commits as `aburmad <aburmad@post.bgu.ac.il>` (repo-local config, set this session).
 - Done:

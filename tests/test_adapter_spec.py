@@ -1736,7 +1736,13 @@ SHIPPED_SOURCES = {
     },
     # Tracked camera, unlike real_g1: the grasp spec's camera_silent reads its freshness.
     "g1_pick_place_sim": {
-        "state": ("/g1/state", "std_msgs/msg/String", "json", 10, True),
+        # raw sensor topics only -- no simulator state, no stack outputs
+        "joints": ("/g1/joint_states", "sensor_msgs/msg/JointState", None, 10, True),
+        "hands": ("/g1/hands/joint_states", "sensor_msgs/msg/JointState", None, 10, True),
+        "imu": ("/g1/imu/gravity", "geometry_msgs/msg/Vector3Stamped", None, 10, True),
+        "odom": ("/g1/odom", "geometry_msgs/msg/PoseStamped", None, 10, True),
+        "contacts": ("/g1/hands/contact_forces", "std_msgs/msg/Float32MultiArray",
+                     None, 10, True),
         "camera": ("/g1/head_camera/image_raw/compressed",
                    "sensor_msgs/msg/CompressedImage", None, 10, True),
     },
@@ -2344,7 +2350,7 @@ SHIPPED_DESCRIBE_KEYS = {
                 "image_similarity_to_goal"],
     "mujoco": ["min_range", "nav_state", "dist_to_goal", "image_similarity_to_goal"],
     "isaac_lab": ["min_range", "nav_state", "dist_to_goal", "image_similarity_to_goal"],
-    "g1_pick_place_sim": ["bottle_lift_m", "bottle_tilt_rad", "contact_groups", "state_fresh"],
+    "g1_pick_place_sim": ["contact_groups", "pelvis_z", "gravity_z", "camera_fresh"],
 }
 
 

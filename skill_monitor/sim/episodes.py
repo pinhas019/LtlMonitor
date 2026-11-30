@@ -1,8 +1,10 @@
 """Recorded episodes as topics, and the monitor run over them.
 
-The monitor sees an episode exactly as a subscriber would: the 50 Hz state records
-arrive on the state topic and the camera frames on the image topic, each at the
-time it was received. It knows the skill only through its spec and the robot only
+The monitor sees an episode exactly as a subscriber would: each 50 Hz record is split
+into RAW sensor topics (joint states, hand joint states, IMU gravity, odometry, hand
+contact forces) and the camera frames arrive on the image topic, each at the time it
+was received. Simulator ground truth and the stack's own outputs are never put on a
+topic (`raw_messages`). It knows the skill only through its spec and the robot only
 through its adapter; the episode's outcome labels are never shown to it, so they
 stay ground truth.
 
@@ -13,10 +15,8 @@ stay ground truth.
 `eval` needs spot (the monitor image); `play` needs rclpy. Everything else here is
 pure Python and is tested with an injected monitor.
 
-ponytail: freshness here is the monitor's own view, from the adapter's source
-clocks (backend.adapters.base.Freshness, one window for all sources). The live
-evaluator reports staleness as `__stale__` instead; fold that into SensorState if
-the two ever have to agree tick for tick.
+Freshness (`<source>_fresh`) comes from the source clocks through
+`AdapterSpec.freshness_keys`, the same call the live evaluator makes.
 """
 
 from __future__ import annotations
@@ -39,19 +39,38 @@ HORIZON_S = 25.0
 FRESH_S = 1.0
 
 
+def raw_messages(record: dict) -> list:
+    """One 50 Hz record -> (source_id, message) per RAW sensor topic.
+
+    The one place a recorded field can reach a topic, and so the one place the rule is
+    enforced: raw sensors only. The bottle's world pose (simulator ground truth) and the
+    stack's own outputs (controller mode, VLA/RL internals) are never copied out. Each
+    message is a dict shaped like its ROS type, so the adapter's field paths read it
+    the same way they read the live message (`play` turns it into that message)."""
+    root = record["root"]                                   # [x y z qw qx qy qz]
+    return [
+        ("joints", {"position": record["body_q"], "velocity": record["body_dq"]}),
+        ("hands", {"position": record["hand_q"]["left"] + record["hand_q"]["right"]}),
+        ("imu", {"vector": dict(zip("xyz", record["projected_gravity"]))}),
+        ("odom", {"pose": {"position": dict(zip("xyz", root[:3])),
+                           "orientation": dict(zip("wxyz", root[3:7]))}}),
+        ("contacts", {"data": record["contact_forces"]}),
+    ]
+
+
 def events(ep_dir) -> list:
-    """(t, source_id, payload) in arrival order; t in SIM seconds from the first record.
+    """(t, source_id, message) in arrival order; t in SIM seconds from the first record.
 
     Sim time, not wall: the episode's 25 s and the dataset's `seconds` are sim time,
     and wall time drifts from it by up to 4 s in this data. Frames carry only wall
-    stamps, so each is placed at the sim time of the last state record written at or
+    stamps, so each is placed at the sim time of the last record written at or
     before it arrived."""
     ep = Path(ep_dir)
     state = [json.loads(line) for line in open(ep / "steps.jsonl", encoding="utf-8") if line.strip()]
     if not state:
         return []
     s0 = state[0]["sim_time"]
-    out = [(r["sim_time"] - s0, "state", r) for r in state]
+    out = [(r["sim_time"] - s0, sid, msg) for r in state for sid, msg in raw_messages(r)]
     walls = [r["wall"] for r in state]
     frames = ep / "frames.jsonl"
     if frames.exists():
@@ -110,9 +129,7 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
             i += 1
         now[0] = t
         sensor = state.tick(t)
-        stale = set(fresh.stale_sources())
-        for s in adapter.sources:
-            sensor[f"{s.id}_fresh"] = s.id not in stale
+        sensor.update(adapter.freshness_keys(fresh.stale_sources()))
         aps = ap_values(spec, sensor)
         statuses = {n: getattr(s, "name", s) for n, s in monitor.step(aps).items()}
         for name, status in statuses.items():
@@ -152,12 +169,14 @@ def labels(root) -> dict:
 
 
 #: Which monitor causes count as agreeing with each dataset reason.
+#: Raw topics only: nothing here sees the bottle yet, so `bottle_fallen` has no cause
+#: that agrees with it until camera perception lands.
 AGREES = {
-    "bottle_fallen": {"bottle_knocked_over", "bottle_fell", "dropped_in_air", "bottle_pushed_away"},
-    "controller_stopped": {"stack_silent", "camera_silent", "policy_stale"},
-    "tracking_blocked": {"stack_silent", "camera_silent", "policy_stale"},
-    "recorder_closed": {"stack_silent", "camera_silent"},
-    "time_limit": {"not_held_at_end", "dropped_in_air", "bottle_pushed_away"},
+    "bottle_fallen": set(),
+    "controller_stopped": {"sensors_silent", "camera_silent"},
+    "tracking_blocked": {"sensors_silent", "camera_silent"},
+    "recorder_closed": {"sensors_silent", "camera_silent"},
+    "time_limit": {"not_held_at_end"},
 }
 
 
@@ -219,28 +238,50 @@ def summary(rows) -> str:
 
 # ------------------------------------------------------------------------- play
 
+def to_ros(sid: str, msg: dict, stamp):
+    """The dict `raw_messages` built -> the ROS message the adapter's topic carries."""
+    from geometry_msgs.msg import Point, Pose, PoseStamped, Quaternion, Vector3, Vector3Stamped
+    from sensor_msgs.msg import CompressedImage, JointState
+    from std_msgs.msg import Float32MultiArray
+    if sid in ("joints", "hands"):
+        out = JointState(position=[float(x) for x in msg["position"]],
+                         velocity=[float(x) for x in msg.get("velocity", [])])
+    elif sid == "imu":
+        out = Vector3Stamped(vector=Vector3(**msg["vector"]))
+    elif sid == "odom":
+        p = msg["pose"]
+        out = PoseStamped(pose=Pose(position=Point(**p["position"]),
+                                    orientation=Quaternion(**p["orientation"])))
+    elif sid == "contacts":
+        return Float32MultiArray(data=[float(x) for x in msg["data"]])
+    elif sid == "camera":
+        out = CompressedImage(format="jpeg")
+        out.data = Path(msg["file"]).read_bytes()
+    else:
+        raise ValueError(f"no ROS type for source {sid!r}")
+    out.header.stamp = stamp
+    out.header.frame_id = {"odom": "world", "imu": "pelvis", "camera": "head_camera"}.get(sid, "")
+    return out
+
+
 def play(ep_dir, rate=1.0):  # pragma: no cover - needs a ROS graph
-    """Publish an episode on the adapter's topics at recorded pace, for the console."""
+    """Publish an episode on the adapter's raw topics at recorded (sim) pace."""
     import time
 
     import rclpy
-    from sensor_msgs.msg import CompressedImage
-    from std_msgs.msg import String
     adapter = adapter_spec.load(ADAPTER)
-    topic = {s.id: s.topic for s in adapter.sources}
     rclpy.init()
     node = rclpy.create_node("episode_player")
-    pubs = {"state": node.create_publisher(String, topic["state"], 10),
-            "camera": node.create_publisher(CompressedImage, topic["camera"], 10)}
+    topic = {s.id: s.topic for s in adapter.sources}
+    pubs = {}
     start = time.monotonic()
-    for t, sid, payload in events(ep_dir):
+    for t, sid, msg in events(ep_dir):
         time.sleep(max(0.0, t / rate - (time.monotonic() - start)))
-        if sid == "state":
-            pubs[sid].publish(String(data=json.dumps(payload)))
-        else:
-            msg = CompressedImage(format="jpeg")
-            msg.data = Path(payload["file"]).read_bytes()
-            pubs[sid].publish(msg)
+        out = to_ros(sid, msg, node.get_clock().now().to_msg())
+        if sid not in pubs:
+            pubs[sid] = node.create_publisher(type(out), topic[sid], 10)
+        pubs[sid].publish(out)
+    node.get_logger().info(f"episode played: {ep_dir}")
     node.destroy_node()
     rclpy.shutdown()
 

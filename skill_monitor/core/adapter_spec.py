@@ -680,6 +680,16 @@ class AdapterSpec:
     def keys(self) -> frozenset:
         return frozenset(self.schema)
 
+    def freshness_keys(self, stale) -> dict:
+        """``<source_id>_fresh`` for every source whose key the schema declares.
+
+        The one place these keys are computed: from the source clocks (``stale`` is a
+        Freshness's stale ids), never from a field. The live evaluator and the episode
+        runner both call it, so they cannot disagree about what "fresh" means."""
+        stale = set(stale)
+        return {f"{s.id}_fresh": s.id not in stale for s in self.sources
+                if f"{s.id}_fresh" in self.schema}
+
     def docs(self) -> dict:
         """key -> prose. What the spec generator writes rules over, and what
         spec_contract validates generated rules against."""

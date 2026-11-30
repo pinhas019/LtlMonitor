@@ -1,61 +1,74 @@
 {
   "skill_name": "G1BottleGrab",
-  "description": "Hand-written from specs/descriptions/g1_bottle_grab.md over the keys of adapters/g1_pick_place_sim.json (itself derived from specs/descriptions/g1_sim_sensors.json). The G1 reaches for a bottle on a table, grasps it with at least two contact groups above 0.3 N, lifts it at least 10 cm and holds it until the 25 s episode ends, without knocking it over, pushing it away or dropping it, while staying upright and with a live stack.",
+  "description": "Hand-written from specs/descriptions/g1_bottle_grab.md over the keys of adapters/g1_pick_place_sim.json (itself derived from specs/descriptions/g1_sim_sensors.json). RAW SENSOR TOPICS ONLY: the bottle is not observed yet -- camera perception (classic vision + a vision-language model) is the next milestone, and until it lands this spec can say whether the hand holds something, whether the robot stands and whether the sensors deliver, and nothing about where the bottle is.",
   "atomic_propositions": {
-    "grasped": "True when contact_groups >= 2. At least two hand contact groups press on the bottle harder than 0.3 N.",
-    "lifted": "True when bottle_lift_m > 0.03. The bottle is clearly off its starting height.",
-    "held_high": "True when contact_groups >= 2 and bottle_lift_m >= 0.10. Grasped and at least 10 cm above where it started: the success condition.",
-    "bottle_tipped": "True when bottle_tilt_rad > 0.785. The bottle leans more than 45 degrees from vertical.",
-    "bottle_below_start": "True when bottle_lift_m < -0.05. The bottle centre is more than 5 cm below where it started (lying down or off the table).",
-    "bottle_pushed": "True when bottle_shift_m > 0.10 and bottle_lift_m < 0.03. The bottle slid more than 10 cm along the table without being lifted.",
-    "released_in_air": "True when bottle_lift_m > 0.03 and contact_groups < 2. The bottle is off the table with no grasp holding it.",
-    "upright": "True when pelvis_z > 0.5 and gravity_z < -0.8. The robot stands: pelvis above 0.5 m and less than about 37 degrees of tilt.",
-    "policy_current": "True when vla_age_s < 0.5. The VLA action in use is younger than half a second.",
-    "controller_active": "True when controller_mode == 'controller'. The low-level controller is driving.",
-    "state_live": "True when state_fresh == True. The 50 Hz state topic is still delivering.",
+    "grasped": "True when contact_groups >= 2. At least two hand contact sensors read more than 0.3 N: the hand is pressing on something.",
+    "upright": "True when pelvis_z > 0.5 and gravity_z < -0.8. The robot stands: pelvis above 0.5 m (odometry) and less than about 37 deg of tilt (IMU).",
+    "proprio_live": "True when joints_fresh and hands_fresh and imu_fresh and odom_fresh and contacts_fresh. Every proprioceptive sensor topic is still delivering.",
     "camera_live": "True when camera_fresh == True. The head camera is still delivering."
   },
   "ltl_formulas": [
-    {"name": "grasp_then_hold", "formula": "F(grasped && F(held_high))"}
+    {
+      "name": "grasp_eventually",
+      "formula": "F(grasped)"
+    }
   ],
   "named_failure_modes": [
-    {"name": "bottle_knocked_over", "formula": "G(!bottle_tipped)", "fault_category": "SAFETY",
-     "description": "The bottle must never lean past 45 degrees."},
-    {"name": "bottle_fell", "formula": "G(!bottle_below_start)", "fault_category": "SAFETY",
-     "description": "The bottle must never drop below its starting height."},
-    {"name": "bottle_pushed_away", "formula": "G(!bottle_pushed)", "fault_category": "INVARIANT",
-     "description": "The bottle must not be slid off its spot without being lifted."},
-    {"name": "dropped_in_air", "formula": "G(!released_in_air)", "fault_category": "SAFETY",
-     "description": "The bottle must not be in the air without a grasp."},
-    {"name": "robot_fell", "formula": "G(upright)", "fault_category": "SAFETY",
-     "description": "The robot must stay upright."},
-    {"name": "stack_silent", "formula": "G(state_live && controller_active)", "fault_category": "INVARIANT",
-     "description": "The stack must keep publishing state with its controller active for the whole episode."},
-    {"name": "policy_stale", "formula": "G(policy_current)", "fault_category": "INVARIANT",
-     "description": "The policy's actions must stay current."},
-    {"name": "camera_silent", "formula": "G(camera_live)", "fault_category": "INVARIANT",
-     "description": "The head camera must keep delivering."}
+    {
+      "name": "robot_fell",
+      "formula": "G(upright)",
+      "fault_category": "SAFETY",
+      "description": "The robot must stay upright."
+    },
+    {
+      "name": "sensors_silent",
+      "formula": "G(proprio_live)",
+      "fault_category": "INVARIANT",
+      "description": "Every proprioceptive sensor must keep publishing for the whole episode."
+    },
+    {
+      "name": "camera_silent",
+      "formula": "G(camera_live)",
+      "fault_category": "INVARIANT",
+      "description": "The head camera must keep delivering."
+    }
   ],
   "execution_phases": [
-    {"phase": "Reach", "description": "The hand moves to the bottle.",
-     "enter_condition": "True", "precondition": "upright", "precondition_fault_category": "NONE",
-     "invariant": "upright and not bottle_tipped", "invariant_fault_category": "SAFETY",
-     "progress_condition": "True", "exit_condition": "grasped", "timing_bounds": {"max_steps": 250}},
-    {"phase": "Grasp", "description": "The hand closes; the bottle is still on the table.",
-     "enter_condition": "grasped", "precondition": "True", "precondition_fault_category": "NONE",
-     "invariant": "upright and not bottle_tipped", "invariant_fault_category": "SAFETY",
-     "progress_condition": "grasped", "exit_condition": "lifted", "timing_bounds": {"max_steps": 250}},
-    {"phase": "Lift", "description": "The grasped bottle rises.",
-     "enter_condition": "lifted", "precondition": "grasped", "precondition_fault_category": "NONE",
-     "invariant": "upright and not released_in_air", "invariant_fault_category": "SAFETY",
-     "progress_condition": "grasped", "exit_condition": "held_high", "timing_bounds": {"max_steps": 250}},
-    {"phase": "Hold", "description": "The bottle is held at least 10 cm up until the episode ends.",
-     "enter_condition": "held_high", "precondition": "held_high", "precondition_fault_category": "NONE",
-     "invariant": "upright and not released_in_air", "invariant_fault_category": "SAFETY",
-     "progress_condition": "held_high", "exit_condition": "False", "timing_bounds": {"max_steps": 250}}
+    {
+      "phase": "Reach",
+      "description": "The hand moves to the bottle.",
+      "enter_condition": "True",
+      "precondition": "upright",
+      "precondition_fault_category": "NONE",
+      "invariant": "upright",
+      "invariant_fault_category": "SAFETY",
+      "progress_condition": "True",
+      "exit_condition": "grasped",
+      "timing_bounds": {
+        "max_steps": 250
+      }
+    },
+    {
+      "phase": "Hold",
+      "description": "The hand holds the bottle until the episode ends.",
+      "enter_condition": "grasped",
+      "precondition": "grasped",
+      "precondition_fault_category": "NONE",
+      "invariant": "upright",
+      "invariant_fault_category": "SAFETY",
+      "progress_condition": "grasped",
+      "exit_condition": "False",
+      "timing_bounds": {
+        "max_steps": 250
+      }
+    }
   ],
-  "terminal_success": {"condition": "held_high",
-    "description": "At the end of the 25 s episode the bottle is grasped and at least 10 cm up, and no failure mode fired."},
-  "terminal_failure": {"condition": "bottle_tipped or bottle_below_start or bottle_pushed or released_in_air or not upright or not state_live",
-    "description": "Any failure mode, or the episode ends without the bottle held up."}
+  "terminal_success": {
+    "condition": "grasped",
+    "description": "At the end of the 25 s episode the hand still holds something and no failure mode fired. (Weak until the camera says it is the bottle and it is up.)"
+  },
+  "terminal_failure": {
+    "condition": "not upright or not proprio_live or not camera_live",
+    "description": "Any failure mode, or the episode ends without a grasp."
+  }
 }
