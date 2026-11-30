@@ -114,20 +114,23 @@ R2U2~\cite{reinbacher2014r2u2} target avionics with real-time guarantees. For RO
 ROSRV~\cite{huang2014rosrv} interposes on the message bus, and
 ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2} already separates
 the oracle from the ROS instrumentation, which is configured per topic. \sys{} shares
-this topic-level, black-box view. What it adds is narrower: a typed key contract between
-a per-robot adapter and a per-skill spec, checked on load; a clocked semantics in which
-staleness is an observable, so a stack that stops publishing is a verdict rather than an
-absence of events; and verdicts phrased as named failure modes with a detection time.
+this topic-level, black-box view. What it adds is narrower: a key contract between a
+per-robot adapter and a per-skill spec, checked on load (a rule may only use keys the
+adapter declares); a clocked semantics in which staleness is an observable, so that,
+unlike in an event-triggered ROS monitor, a stack that stops publishing is a verdict rather
+than an absence of events (periodic stream monitors such as RTLola can express the same);
+and verdicts phrased as named failure modes with a detection time.
 
 \noindent\textbf{Signal temporal logic.} STL~\cite{maler2004stl} monitors real-valued
 signals directly, and its robustness semantics~\cite{fainekos2009robustness} gives a margin
 rather than a Boolean; RTAMT~\cite{yamaguchi2024rtamt} provides online STL monitors with a
 ROS integration. Our atomic propositions are thresholds over real values, so every failure
 mode in Table~\ref{tab:modes} is expressible in STL, and a robustness margin would say how
-close an episode came to a threshold, which our Boolean verdict does not. We use LTL over
-thresholded propositions because the spec is meant to be read and edited by the system's
-owner, and because an off-the-shelf DBA gives each formula a constant-time step;
-\todo{compare against an RTAMT monitor of the same spec on the same episodes.}
+close an episode came to a threshold, which our Boolean verdict does not. For the spec in
+this paper the choice of logic does not matter: every mode is a threshold that must hold
+at every tick, and an STL monitor would raise the same verdicts at the same ticks. LTL
+matters only for properties with temporal structure between discrete events, which this
+case study does not yet exercise (Sec.~\ref{sec:formal}).
 
 \noindent\textbf{Skills and self-adaptation.} Skill platforms such as
 SkiROS2~\cite{mayr2023skiros2} attach pre- and postconditions to skills in the
@@ -140,19 +143,30 @@ only its topics.
 
 \noindent\textbf{Execution monitoring and fault diagnosis.} Execution monitoring in
 robotics~\cite{pettersson2005survey} and fault detection and diagnosis in robotic
-systems~\cite{khalastchi2018fdd} have long distinguished model-based detectors, which need
-a model of the system, from data-driven ones, which need training data from it. \sys{} is
-model-based, but its model is of the \emph{skill's} observable outcome, written from a
-description, not of the robot's dynamics.
+systems~\cite{khalastchi2018fdd} are mature fields with surveys of their own. In their
+terms \sys{} is a hand-written, rule-based detector; what is particular to it is that its
+rules describe the \emph{skill's} observable outcome, written from a description, rather
+than the robot's dynamics or its nominal sensor behaviour.
+
+\noindent\textbf{Monitors generated from language.} Closest to our future work are
+systems in which a language model writes the monitor. DoReMi~\cite{guo2023doremi} has a
+language model emit constraints for each planned step and a vision-language model check
+them during execution, triggering a re-plan on violation; Code-as-Monitor~\cite{zhou2025cam}
+has a vision-language model write code that checks spatio-temporal constraints, both
+reactively and proactively. Both check visual constraints for a planner that can act on
+them; \sys{} checks formal properties over arbitrary topics, without a planner, and its
+spec is currently written by a person.
 
 \noindent\textbf{Failure detection for learned policies.} Detectors for learned policies
-score failure from the policy's own signals: Sentinel~\cite{agia2024sentinel} checks the
-temporal consistency of a generative policy's action samples and asks a vision-language
-model about progress; FAIL-Detect~\cite{xu2025faildetect} learns uncertainty scores from
-successful rollouts only and thresholds them with conformal prediction; and
+score failure from the policy's own signals: Sentinel~\cite{agia2024sentinel} separates
+erratic failures, found by the temporal inconsistency of a generative policy's action
+samples, from task-progression failures, found by a vision-language model;
+FAIL-Detect~\cite{xu2025faildetect} distils the policy's inputs and outputs into scores
+learned from successful rollouts only and thresholds them with conformal prediction; and
 SAFE~\cite{gu2025safe} reads a VLA's internal features. They are task-general and need no
-hand-written spec, but they need access to the policy (its samples or its features) and
-data to train or calibrate on, and they output a score rather than a named cause.
+hand-written spec, but they need access to the policy (to sample it, or to its inputs,
+outputs or features) and data to train or calibrate on, and they report a score or a broad
+failure category rather than a task-specific cause.
 REFLECT~\cite{liu2023reflect} is closer to diagnosis: a language model explains a failure
 from a summary of multisensory data, and proposes a correction. \sys{} is complementary:
 it needs neither the policy nor training data, at the price of a spec. Synthesis from
@@ -192,11 +206,13 @@ non-deterministic result; add the check.} After the prefix $\sigma_{0..k}$ the m
 $\varphi$ is \textsc{Violated} when $\mathcal{A}_\varphi$ is in a rejecting sink (a state
 whose language is empty), so every continuation of the prefix violates $\varphi$. This is
 the ``bad prefix'' verdict of three-valued LTL monitoring~\cite{bauer2011ltl}, and for a
-safety formula it is reached exactly at the first tick where $\psi$ is false. For a
-guarantee formula a ``good prefix'' is reached once the automaton enters a state with
-universal language; otherwise the monitor is \textsc{Inconclusive}. Because a skill has a
-fixed horizon $T$ ($25$\,s here), the open verdicts are closed at $T$ with finite-trace
-semantics: the episode is a \textsc{Success} if no failure mode was violated and the
+safety formula it is reached exactly at the first tick where $\psi$ is false. The engine
+also reports \textsc{Accepted} while $\mathcal{A}_\varphi$ is in an accepting state and
+\textsc{Inconclusive} otherwise; these are display states, not verdicts (a safety monitor
+is \textsc{Accepted} from the first tick), and only \textsc{Violated} enters the episode
+verdict. Because a skill has a fixed horizon $T$ ($25$\,s here), the episode is judged on
+the finite trace up to $T$, in the spirit of finite-trace LTL
+semantics~\cite{bauer2010comparing}: the episode is a \textsc{Success} if no failure mode was violated and the
 terminal success condition $\tau^+$ holds at the last tick, and otherwise a
 \textsc{Failure} whose cause is the earliest violated failure mode or, if none,
 \texttt{not\_held\_at\_end}.
@@ -349,8 +365,9 @@ stack as one cause with its first silent source, rather than racing two modes.}
 All times are simulation time, which is what the labels use; wall time drifts from it by
 up to 4\,s in these recordings. A \texttt{bottle\_fallen} episode is flagged
 \leadFallenMin--\leadFallenMax\,s (median \leadFallenMedian\,s) before the harness ends
-it. We do not read this as anticipation: the harness's own fall test fires later than the
-monitor's thresholds in every episode, and the lead measures the gap between the two tests.
+it. We do not read this as anticipation: the lead is the gap between the monitor's
+thresholds and whatever condition makes the harness end the episode, which we do not know;
+a lead that never falls below 1.0\,s suggests a fixed delay on the harness side.
 A stopped controller is flagged \lagStoppedMin--\lagStoppedMax\,s after the episode's last
 record. Each source's 1\,s freshness window expires 1\,s after that source's own last
 sample, and the camera's last frame precedes the last state record by up to a frame

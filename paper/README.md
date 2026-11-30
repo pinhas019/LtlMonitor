@@ -25,7 +25,7 @@ python3 paper/experiments/make_tables.py
 
 - `IEEEtran.cls` is v1.7a, copied from the RSS paper: replace it with v1.8b from CTAN.
 - The draft uses `ieeetr.bst` (TeX Live medium has no `IEEEtran.bst`): switch to `IEEEtran.bst`.
-- Bib entries under "Added for this paper" were verified 2026-11-30 (Crossref DOI, or the PMLR/NeurIPS/RSS/arXiv page). FAIL-Detect and SONIC use `and others`: fill the full author lists before submission.
+- Bib entries under "Added for this paper" were verified 2026-11-30 (Crossref DOI, or the PMLR/NeurIPS/RSS/arXiv page). Author names were checked in full against Crossref. FAIL-Detect, SONIC, DoReMi and GR00T use `and others`: fill the full author lists before submission. DoReMi has no verified venue yet (arXiv only).
 - E2 reports three numbers: recall (`\nCaught`), the trivial baseline "episode ended before 25 s" (`\nEarly`), and strict vs lenient cause agreement (`\nStrict`, `\nAgree`). The `STRICT` map in `experiments/make_tables.py` defines strict; both maps were written after the labels were seen.
 - Every `\todo{}`: authors, the 93 successful episodes (false-alarm rate), E1 (nav and real G1), E3 (image channel), E4 (overhead), the ROS-services replay check, the Spot determinism check on load, the evaluator consuming ticks in the live services.
 - The numbers are optimistic until a held-out split exists: the spec's author saw the labels. See `docs/black_box_episodes.md`.
