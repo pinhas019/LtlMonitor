@@ -258,15 +258,49 @@ function renderCombined(tk, prevTk) {
   const from = k > 0 && prevTk.combined ? prevTk.combined.state : null;
   const taken = g.edges.filter((e) => e.from === (from ?? g.initial) && e.to === c.state).map((e) => e.label);
   const st = g.states.find((x) => x.id === c.state) || {};
-  const aps = Object.entries(tk.aps).map(([a, v]) => `<span class="mono">${esc(a)}</span>=${pill(v)}`).join(" ");
+  // Violated APs: this tick's, or -- once in the rejecting sink -- the ones that sent it there.
+  let bad = culprits(g, from ?? g.initial, tk.aps), cause = null, since = null;
+  if (dead(g, c.state)) {
+    const j = trace.ticks.findIndex((t) => t.combined && dead(g, t.combined.state));
+    const pj = j > 0 ? trace.ticks[j - 1].combined.state : g.initial;
+    if (j >= 0 && !dead(g, pj)) { cause = culprits(g, pj, trace.ticks[j].aps); since = trace.ticks[j].t; bad = culprits(g, pj, tk.aps); }
+  }
+  const aps = Object.entries(tk.aps).map(([a, v]) => `<span class="mono${bad.includes(a) ? " F" : ""}">${esc(a)}</span>=${pill(v)}`).join(" ");
+  const list = (xs) => `<span class="F mono">${xs.map(esc).join(", ")}</span>`;
+  const badRow = cause
+    ? `now ${bad.length ? list(bad) : `<span class="note">none</span>`} · entered sink <b>${c.state}</b> at ${since} s on ${list(cause)} (the verdict cannot change)`
+    : bad.length ? `${list(bad)} · no edge out of state <b>${from ?? g.initial}</b> that keeps the spec alive holds`
+    : `<span class="note">none: an edge that keeps the spec alive holds</span>`;
   $("m-combined").innerHTML = `
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b class="mono">${esc(g.name)}</b>${stat(c.status)}</div>
     <div class="note mono">${esc(g.formula)}</div>
     ${autSvg(g, c.state, seen, from)}
     <table style="margin-top:6px"><tr><td class="k">evaluating</td><td>state <b>${c.state}</b>${st.accepting ? " (accepting)" : ""}${st.sink ? " (sink)" : ""}
       ${from !== null ? ` · came from <b>${from}</b> along <span class="mono">${esc(taken.join(" | ") || "?")}</span>` : " · initial"}</td></tr>
+      <tr><td class="k">violated AP</td><td>${badRow}</td></tr>
       <tr><td class="k">on these APs</td><td>${aps}</td></tr>
       <tr><td class="k">next, from here</td><td class="mono">${g.edges.filter((e) => e.from === c.state).map((e) => `→ ${e.to} when ${esc(e.label)}`).join("<br>")}</td></tr></table>`;
+}
+
+/* A rejecting sink: once there, no continuation is accepted. */
+function dead(g, id) { const s = g.states.find((x) => x.id === id) || {}; return !!s.sink && !s.accepting; }
+
+/* Which APs block every edge out of `from` that avoids a rejecting sink. Spot labels
+   are DNF ("a & !b | c", "1"); an AP is blamed when its current value falsifies a
+   literal in every live disjunct. None holds but no AP is common -> the union.
+   Unknown (non-boolean) APs are never blamed. */
+function culprits(g, from, aps) {
+  let common = null; const all = new Set();
+  for (const e of g.edges.filter((e) => e.from === from && !dead(g, e.to)))
+    for (const conj of e.label.split("|")) {
+      const bad = conj.split("&").map((l) => l.trim().replace(/[()]/g, "")).filter((l) => l && l !== "1")
+        .filter((l) => { const n = l.replace(/^!/, ""); return typeof aps[n] === "boolean" && aps[n] === l.startsWith("!"); })
+        .map((l) => l.replace(/^!/, ""));
+      if (!bad.length) return [];  // this disjunct holds (or is undecided): nothing violated
+      bad.forEach((a) => all.add(a));
+      common = common === null ? new Set(bad) : new Set([...common].filter((a) => bad.includes(a)));
+    }
+  return [...(common && common.size ? common : all)];
 }
 
 /* One automaton as SVG: states in a row, self-loops above, forward edges straight
