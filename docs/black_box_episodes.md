@@ -232,6 +232,10 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
     - the state being evaluated
     - the edge this tick's APs took (in blue) and the state it came from
     - the AP values it was decided on
+    - **the violated AP**, read off Spot's edge labels: the APs whose current value
+      falsifies every edge out of the state that avoids the rejecting sink. Once in
+      the sink it shows both the AP the run entered it on (and when) and the APs that
+      are false now. APs without a value are never blamed.
     - the edges out of the current state
     Phase faults come from the phase machine beside it, not from this automaton.
   - Every formula's own automaton, drawn the same way: the current state is filled, the
