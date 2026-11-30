@@ -43,8 +43,9 @@ on load to use only keys the adapter provides. Observations are folded per clock
 each formula's deterministic B\"uchi automaton takes exactly one step per tick, so the
 verdict is a function of the timestamped samples alone, whatever the replay speed. We
 replay offline \nEpisodes{} failed episodes of a simulated Unitree G1 grasping a bottle,
-recorded from a GR00T + whole-body-controller + residual-RL stack, with the bottle pose and
-hand contact forces taken from simulator ground truth. \sys{} flags \nCaught{} as
+recorded from a GR00T + whole-body-controller + residual-RL stack. This first spec reads
+the bottle's pose from simulator ground truth and two of the stack's own outputs, which a
+black-box monitor must not, so the numbers below are an upper bound. \sys{} flags \nCaught{} as
 failures, against \nEarly{} for the trivial rule ``the episode ended early'', and names the
 labelled cause itself in \nStrict{}. All \nRejectsPassed{} episodes rejected by a human
 only for looking unrealistic on video pass the spec, as they pass the simulator's own
@@ -352,7 +353,9 @@ currently available for the 129 failed episodes. \todo{evaluate the 93 successes
 alarms and precision.}
 
 \noindent\textbf{E2 -- Detection and diagnosis.} Table~\ref{tab:confusion} cross-tabulates the
-dataset's failure reason with the first failure mode the monitor reports. \sys{} flags
+dataset's failure reason with the first failure mode the monitor reports. All numbers in
+this section come from a spec that reads ground truth and stack outputs
+(Sec.~\ref{sec:limits}) and are upper bounds. \sys{} flags
 \nCaught{}/\nEpisodes{} failed episodes. Because every episode here failed, this is recall
 only: a monitor that always answered ``failure'' would score the same, and the false-alarm
 rate awaits the successful episodes. Recall is also partly built in: the spec's rules are
@@ -421,10 +424,16 @@ robot computer.}
 
 % =========================================================================
 \section{Limitations}\label{sec:limits}
-The evaluation so far uses simulated data, failed episodes only, and one robot. The bottle
-pose and the hand contact forces are simulator ground truth; on a real G1 neither is a
-topic, and they would have to come from perception and tactile sensing with their own
-noise and latency. The case-study spec is temporally shallow (Sec.~\ref{sec:formal}), so
+The evaluation so far uses simulated data, failed episodes only, and one robot. More
+seriously, the spec evaluated here breaks the paper's own black-box premise in two ways.
+It reads the bottle's pose (\texttt{bottle\_lift\_m}, \texttt{bottle\_tilt\_rad},
+\texttt{bottle\_shift\_m}) from simulator ground truth, which no topic on a real G1
+provides. It also reads two of the stack's own outputs (\texttt{controller\_mode} in
+\texttt{stack\_silent}, \texttt{vla\_age\_s} in \texttt{policy\_stale}). Every number in
+Sec.~\ref{sec:eval} is therefore an upper bound on what a monitor restricted to raw sensor
+topics (camera, joint encoders, IMU, odometry, hand contact forces) can achieve. Replacing
+the bottle's pose with an estimate from the head camera is the next step, and the
+\todo{raw-topic rerun} will report how much of the upper bound survives. The case-study spec is temporally shallow (Sec.~\ref{sec:formal}), so
 this evaluation does not yet show what the automata add over per-tick rules. The monitor
 runs in shadow mode: it reports, it does not intervene. The specification was written by
 hand from the description, and generating it is left to future work. The spec's author had seen the label counts
@@ -443,7 +452,9 @@ A monitor that sees only a description, a sensor scheme and topics recovers the 
 the labelled cause itself in \nStrict{}. Of its \nMissed{} misses, \nRejects{} are episodes
 the description gives it no rule for and one is a labelling conflict. Most of its
 detections a trivial ``ended early'' rule also makes; its value on this data is the cause
-and the detection time. Whether it raises false alarms on successful episodes is still open. \todo{close with real-robot result.}
+and the detection time. These are upper bounds: the spec still reads the bottle's
+ground-truth pose and two stack outputs. Whether the numbers survive raw sensor topics
+alone, and whether the monitor raises false alarms on successful episodes, are still open. \todo{close with real-robot result.}
 
 \bibliographystyle{ieeetr} % draft: IEEEtran.bst is not in texlive-medium; use it for submission
 \bibliography{references}
