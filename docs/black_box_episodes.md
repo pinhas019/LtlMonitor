@@ -271,6 +271,20 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
     `python3 -m skill_monitor.sim.episodes genspec --model <model> --out <traces>/spec_generation.json`.
     The default endpoint is OpenAI, with the key read from `OPENAI_API_KEY`, which is
     only ever sent to `api.openai.com`. Until then the tab says no response is recorded.
+    `--replies <dir>` is a file model for a model with no HTTP endpoint here: each
+    call writes `prompt_N.txt`, someone answers it into `reply_N.json`, and re-running
+    resumes the loop. **Recorded run (2026-11-30):** Claude Sonnet, as a Claude Code
+    subagent that read only the prompt file, answered the prompt. Its first reply used
+    `false` as a formula literal, so the check rejected it; one repair round fixed the
+    formula, and the result passes the spec contract. Same rule under another name:
+    `grasp_contact = grasped`, `camera_current = camera_live`. It has no camera APs.
+    The record is kept at `skill_monitor/specs/generated/g1_bottle_grab_sonnet.json`. `episodes eval --spec <record or spec>` judges the episodes by another spec. At the
+    25 s horizon it uses that spec's `terminal_success` when it has no `horizon_success`.
+    Cause agreement is not judged for such a spec, because `AGREES` is keyed by the
+    hand-written fault names. On the 129 episodes the Sonnet spec gets the same
+    detection as the hand-written one: 121/129, F1 0.968 (an upper bound), and the same
+    8 `time_limit` misses. Detection times are the same in 83 of the 121 episodes it
+    catches and differ by −18 s to +12 s in the rest.
   - **Sent to a language model:** both texts for this tick, rendered by
     `core/llm_prompt.py`, the builder the evaluator itself calls.
     - *Text model:* the evaluator's prompt for APs without a rule that the monitor needs.

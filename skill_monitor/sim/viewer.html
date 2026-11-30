@@ -167,7 +167,8 @@ async function renderTest() {
       ${tile("Precision", pct(m.precision), m.warning ? "upper bound" : "")}
       ${tile("Recall", pct(m.recall), `${m.tp} of ${m.tp + m.fn} failures caught`)}
       ${tile("Accuracy", pct(m.accuracy))}
-      ${tile("Cause agrees", m.caught ? pct(m.cause_agrees / m.caught) : "n/a", `${m.cause_agrees} of ${m.caught} caught`)}
+      ${tile("Cause agrees", m.cause_judged ? pct(m.cause_agrees / m.cause_judged) : "n/a",
+        m.cause_judged ? `${m.cause_agrees} of ${m.cause_judged} caught` : "not judged: no label↔cause map for this spec's fault names")}
       ${tile("Median lead", m.lead_s_median == null ? "n/a" : m.lead_s_median.toFixed(1) + " s", "label time − detection time; negative = flagged after the labelled event")}
       ${tile("Manual rejects flagged", `${m.manual_rejects_flagged} / ${m.manual_rejects}`, "glitching videos, labelled failure")}
     </div>
@@ -480,7 +481,8 @@ function specResponse(r) {
       · ${r.problems.length ? `<span class="F">problems left: ${esc(r.problems.join("; "))}</span>` : `<span class="S">passes the spec contract</span>`}</div>
     <table style="margin:6px 0"><tr><td class="k">APs in both</td><td>${list(r.aps.both)}</td></tr>
       <tr><td class="k">only generated</td><td>${list(r.aps.generated_only)}</td></tr>
-      <tr><td class="k">only hand-written</td><td>${list(r.aps.hand_only)}</td></tr></table>
+      <tr><td class="k">only hand-written</td><td>${list(r.aps.hand_only)}</td></tr>
+      <tr><td class="k">same rule, other name</td><td>${list((r.aps.same_rule || []).map(([g, h]) => g + " = " + h))}</td></tr></table>
     ${r.attempts.map((a, i) => `<details ${i === r.attempts.length - 1 ? "open" : ""}><summary>${i ? "repair " + i : "first reply"}</summary>
       ${i ? `<details><summary class="note">repair prompt sent</summary><pre style="max-height:none">${esc(a.prompt)}</pre></details>` : ""}
       <pre style="max-height:none">${esc(JSON.stringify(a.reply, null, 2))}</pre></details>`).join("")}

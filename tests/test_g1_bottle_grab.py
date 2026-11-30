@@ -7,6 +7,8 @@ Spot. The real-engine run over the dataset is `skill_monitor.sim.episodes eval`.
 
 import json
 import math
+
+import pytest
 from pathlib import Path
 
 from skill_monitor.core import adapter_spec, manifest, spec_contract
@@ -277,5 +279,17 @@ def test_genspec_records_prompt_reply_and_ap_overlap(tmp_path):
                                  llm=lambda u, m, prompt: seen.append(prompt) or json.loads(json.dumps(reply)))
     assert "at least two contact groups" in seen[0] and rec["attempts"][0]["reply"]["skill_name"]
     assert "hand_closed" in rec["aps"]["generated_only"] and "camera_live" in rec["aps"]["hand_only"]
+    assert ["grasped", "grasped"] in rec["aps"]["same_rule"]
     p = viewer.spec_prompt(adapter_spec.load(episodes.ADAPTER).manifest(), out)
     assert p["response"]["model"] == "m"
+
+
+def test_file_model_waits_for_a_reply_then_resumes(tmp_path):
+    out, d = tmp_path / "gen.json", tmp_path / "replies"
+    with pytest.raises(episodes.AwaitingReply):
+        episodes.generate_spec("subagent", "m", out, llm=episodes.file_model(d))
+    assert "at least two contact groups" in (d / "prompt_1.txt").read_text(encoding="utf-8") and not out.exists()
+    hand = json.load(open(episodes.SPEC, encoding="utf-8"))
+    (d / "reply_1.json").write_text(json.dumps(hand), encoding="utf-8")
+    rec = episodes.generate_spec("subagent", "m", out, llm=episodes.file_model(d))
+    assert out.exists() and rec["attempts"][0]["reply"]["skill_name"] == hand["skill_name"]

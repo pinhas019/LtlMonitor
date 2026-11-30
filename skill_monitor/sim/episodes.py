@@ -205,7 +205,13 @@ def run(evts, spec: dict, monitor, adapter=None, horizon_s=HORIZON_S, trace=None
         k += 1
     faults = {n_: t_ for n_, t_ in first_violation.items() if n_ in failure_names}
     faults.update(phase_faults)
-    held = bool(eval(spec["horizon_success"]["condition"], {"__builtins__": {}}, aps))
+    # At the horizon: the spec's horizon_success, else its standard terminal_success.
+    # An AP the condition reads that has no value counts as not held.
+    end = (spec.get("horizon_success") or spec.get("terminal_success") or {}).get("condition", "False")
+    try:
+        held = bool(eval(phase_machine.sanitize_condition(end), {"__builtins__": {}}, aps))
+    except Exception:
+        held = False
     if faults:
         first = min(faults, key=faults.get)
         verdict, cause, t_detect = "FAILURE", first, faults[first]
@@ -275,6 +281,7 @@ def write_context(trace_dir, spec: dict, monitor, combined=None) -> None:
 
 def evaluate(root, out_csv=None, make=make_monitor, spec=None, trace_dir=None) -> list:
     """`trace_dir`: also write each episode's per-tick trace there, for the viewer."""
+    own_spec = spec is None
     spec = spec or json.load(open(SPEC, encoding="utf-8"))
     truth = labels(root)
     rows = []
@@ -300,7 +307,9 @@ def evaluate(root, out_csv=None, make=make_monitor, spec=None, trace_dir=None) -
             "episode": rel, "label_success": lab.get("success", ""), "label_reason": reason,
             "manual_reject": lab.get("manual_reject", ""), "label_seconds": lab.get("seconds", ""),
             "verdict": res["verdict"], "cause": res["cause"], "t_detect": res["t_detect"],
-            "agrees": res["cause"] in AGREES.get(reason, set()),
+            # AGREES is keyed by the hand-written spec's fault names; another spec's
+            # causes are not judged ("") rather than all counted as disagreeing.
+            "agrees": res["cause"] in AGREES.get(reason, set()) if own_spec else "",
             "faults": json.dumps(res["faults"]),
         })
     if out_csv:
@@ -318,7 +327,8 @@ def summary(rows) -> str:
     agree = [r for r in failed if r["agrees"]]
     lines = [f"episodes {len(rows)}, labelled failed {len(failed)}",
              f"detected as failure {len(caught)}/{len(failed)}",
-             f"cause agrees with label {len(agree)}/{len(failed)}"]
+             f"cause agrees with label {len(agree)}/{len(failed)}"
+             if any(r["agrees"] != "" for r in failed) else "cause agreement: not judged (no map for this spec)"]
     rej = [r for r in rows if r["manual_reject"] not in ("", "False")]
     if rej:
         lines.append(f"manual rejects flagged {sum(r['verdict'] == 'FAILURE' for r in rej)}/{len(rej)}")
@@ -346,6 +356,7 @@ def metrics(rows) -> dict:
     rc = tp / (tp + fn) if tp + fn else None
     f1 = 2 * p * rc / (p + rc) if p and rc else (0.0 if p is not None and rc is not None else None)
     caught = [r for r in gt if r["episode"] in set(cell["tp"])]
+    judged = [r for r in caught if str(r["agrees"]) in ("True", "False")]
     lead = [float(r["label_seconds"]) - float(r["t_detect"]) for r in caught
             if str(r["label_seconds"]) not in ("", "None") and str(r["t_detect"]) not in ("", "None")]
     confusion: dict = {}
@@ -359,7 +370,8 @@ def metrics(rows) -> dict:
         "tp": tp, "fp": fp, "fn": fn, "tn": tn,
         "precision": p, "recall": rc, "f1": f1,
         "accuracy": (tp + tn) / len(gt) if gt else None,
-        "cause_agrees": sum(str(r["agrees"]) == "True" for r in caught), "caught": len(caught),
+        "cause_agrees": sum(str(r["agrees"]) == "True" for r in judged), "caught": len(caught),
+        "cause_judged": len(judged),
         "lead_s_median": median(lead) if lead else None,
         "manual_rejects": len(rej), "manual_rejects_flagged": sum(r["verdict"] == "FAILURE" for r in rej),
         "confusion": confusion, "missed": cell["fn"], "false_alarms": cell["fp"],
@@ -442,6 +454,28 @@ def play(ep_dir, rate=1.0):  # pragma: no cover - needs a ROS graph
     rclpy.shutdown()
 
 
+class AwaitingReply(RuntimeError):
+    pass
+
+
+def file_model(d: Path):
+    """An `llm` whose N-th call writes d/prompt_N.txt and returns d/reply_N.json, or
+    stops with AwaitingReply if that reply is not there yet. Re-running replays the
+    replies already given, so the generate -> repair loop resumes where it stopped.
+    ponytail: out-of-band model, for a model with no HTTP endpoint here."""
+    d.mkdir(parents=True, exist_ok=True)
+    n = [0]
+
+    def llm(_u, _m, prompt):
+        n[0] += 1
+        (d / f"prompt_{n[0]}.txt").write_text(prompt, encoding="utf-8")
+        reply = d / f"reply_{n[0]}.json"
+        if not reply.exists():
+            raise AwaitingReply(f"answer {d / f'prompt_{n[0]}.txt'} into {reply}")
+        return json.loads(reply.read_text(encoding="utf-8"))
+    return llm
+
+
 def generate_spec(api_url: str, model: str, out, llm=None) -> dict:
     """Send the spec-generation prompt for DESCRIPTION over the adapter's keys, and record
     every prompt and the model's reply (and repair rounds) to `out` for the viewer.
@@ -457,18 +491,28 @@ def generate_spec(api_url: str, model: str, out, llm=None) -> dict:
             a["reply"] = (llm or gf.query_llm)(u, m, prompt)
         except SystemExit as exc:        # query_llm exits on a failed call
             raise RuntimeError(f"LLM call to {u} failed") from exc
+        except AwaitingReply as exc:     # generate() swallows Exception; re-raised below
+            a["awaiting"] = str(exc)
+            raise
         return a["reply"]
 
     hand = json.load(open(SPEC, encoding="utf-8"))
     spec, problems = gf.generate(DESCRIPTION.read_text(encoding="utf-8"),
                                  adapter_spec.load(ADAPTER).manifest()["schema"],
                                  api_url, model, llm=recording)
+    if attempts and "awaiting" in attempts[-1]:
+        raise AwaitingReply(attempts[-1]["awaiting"])
     gen_aps, hand_aps = set(spec.get("atomic_propositions", {})), set(hand["atomic_propositions"])
     rec = {"api_url": api_url, "model": model,
            "at": datetime.datetime.now().isoformat(timespec="seconds"),
            "attempts": attempts, "spec": spec, "problems": problems,
            "aps": {"both": sorted(gen_aps & hand_aps), "generated_only": sorted(gen_aps - hand_aps),
-                   "hand_only": sorted(hand_aps - gen_aps)}}
+                   "hand_only": sorted(hand_aps - gen_aps),
+                   # same "True when" rule under different names, e.g. grasp_contact ~ grasped
+                   "same_rule": sorted([g, h] for g in gen_aps for h in hand_aps
+                                       if spec_contract.rule_of(spec["atomic_propositions"][g])
+                                       == spec_contract.rule_of(hand["atomic_propositions"][h])
+                                       is not None)}}
     Path(out).write_text(json.dumps(rec, indent=1), encoding="utf-8")
     return rec
 
@@ -480,6 +524,8 @@ def main(argv=None) -> int:
     e.add_argument("root")
     e.add_argument("--out")
     e.add_argument("--traces", help="directory for per-episode traces (the viewer reads them)")
+    e.add_argument("--spec", help="spec JSON to judge by (default: the hand-written one), "
+                                  "or a genspec record (its `spec`)")
     p = sub.add_parser("play")
     p.add_argument("ep_dir")
     p.add_argument("--rate", type=float, default=1.0)
@@ -487,12 +533,23 @@ def main(argv=None) -> int:
     g.add_argument("--model", required=True)
     g.add_argument("--api-url", default="https://api.openai.com/v1")
     g.add_argument("--out", required=True, help="e.g. <traces>/spec_generation.json")
+    g.add_argument("--replies", help="file model: prompt_N.txt out, reply_N.json in (a model "
+                                     "answered out of band, e.g. a Claude subagent)")
     a = ap.parse_args(argv)
     if a.cmd == "genspec":
-        rec = generate_spec(a.api_url, a.model, a.out)
+        llm = file_model(Path(a.replies)) if a.replies else None
+        try:
+            rec = generate_spec(a.api_url, a.model, a.out, llm=llm)
+        except AwaitingReply as exc:
+            print(exc)
+            return 3
         print(f"{len(rec['attempts'])} call(s); problems left: {rec['problems'] or 'none'}")
     elif a.cmd == "eval":
-        print(summary(evaluate(a.root, a.out, trace_dir=a.traces)))
+        spec = None
+        if a.spec:
+            spec = json.load(open(a.spec, encoding="utf-8"))
+            spec = spec.get("spec", spec) if "attempts" in spec else spec
+        print(summary(evaluate(a.root, a.out, spec=spec, trace_dir=a.traces)))
     else:
         play(a.ep_dir, a.rate)
     return 0
