@@ -764,3 +764,4 @@ without a robot.
 - 2026-11-30: viewer Monitor tab names the violated AP of the whole-spec automaton (cause on sink entry + currently false).
 - 2026-11-30: viewer Spec tab shows the spec-generation prompt (description + adapter keys -> APs).
 - 2026-11-30: viewer Test panel: verdict vs ground truth, F1 (upper bound: no successes yet).
+- 2026-11-30: Spec tab shows the model's reply to the spec-generation prompt (episodes genspec records it); none recorded yet, no LLM reachable.

@@ -442,6 +442,37 @@ def play(ep_dir, rate=1.0):  # pragma: no cover - needs a ROS graph
     rclpy.shutdown()
 
 
+def generate_spec(api_url: str, model: str, out, llm=None) -> dict:
+    """Send the spec-generation prompt for DESCRIPTION over the adapter's keys, and record
+    every prompt and the model's reply (and repair rounds) to `out` for the viewer.
+    `llm(api_url, model, prompt) -> dict` is injectable; default describer.query_llm."""
+    import datetime
+    from skill_monitor.describer import generate_formulas as gf
+    attempts: list = []
+
+    def recording(u, m, prompt):
+        a = {"prompt": prompt}
+        attempts.append(a)
+        try:
+            a["reply"] = (llm or gf.query_llm)(u, m, prompt)
+        except SystemExit as exc:        # query_llm exits on a failed call
+            raise RuntimeError(f"LLM call to {u} failed") from exc
+        return a["reply"]
+
+    hand = json.load(open(SPEC, encoding="utf-8"))
+    spec, problems = gf.generate(DESCRIPTION.read_text(encoding="utf-8"),
+                                 adapter_spec.load(ADAPTER).manifest()["schema"],
+                                 api_url, model, llm=recording)
+    gen_aps, hand_aps = set(spec.get("atomic_propositions", {})), set(hand["atomic_propositions"])
+    rec = {"api_url": api_url, "model": model,
+           "at": datetime.datetime.now().isoformat(timespec="seconds"),
+           "attempts": attempts, "spec": spec, "problems": problems,
+           "aps": {"both": sorted(gen_aps & hand_aps), "generated_only": sorted(gen_aps - hand_aps),
+                   "hand_only": sorted(hand_aps - gen_aps)}}
+    Path(out).write_text(json.dumps(rec, indent=1), encoding="utf-8")
+    return rec
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -452,8 +483,15 @@ def main(argv=None) -> int:
     p = sub.add_parser("play")
     p.add_argument("ep_dir")
     p.add_argument("--rate", type=float, default=1.0)
+    g = sub.add_parser("genspec", help="send the spec-generation prompt, record the reply")
+    g.add_argument("--model", required=True)
+    g.add_argument("--api-url", default="https://api.openai.com/v1")
+    g.add_argument("--out", required=True, help="e.g. <traces>/spec_generation.json")
     a = ap.parse_args(argv)
-    if a.cmd == "eval":
+    if a.cmd == "genspec":
+        rec = generate_spec(a.api_url, a.model, a.out)
+        print(f"{len(rec['attempts'])} call(s); problems left: {rec['problems'] or 'none'}")
+    elif a.cmd == "eval":
         print(summary(evaluate(a.root, a.out, trace_dir=a.traces)))
     else:
         play(a.ep_dir, a.rate)

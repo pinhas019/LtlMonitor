@@ -466,7 +466,25 @@ async function renderSpecPrompt() {
       so the camera APs above are added by hand.</div>
     <pre style="max-height:none">${esc(p.prompt)}</pre>
     <details><summary class="note">repair prompt, sent back with the mechanical check's problems when the reply does not validate</summary>
-      <pre style="max-height:none">${esc(p.repair)}</pre></details></div>`;
+      <pre style="max-height:none">${esc(p.repair)}</pre></details></div>
+    <h2>The model's response</h2>${specResponse(p.response)}`;
+}
+
+function specResponse(r) {
+  if (!r) return `<div class="card note">No response recorded yet: the prompt has not been sent to a model.
+    Send it and record the reply with <code>python3 -m skill_monitor.sim.episodes genspec --model &lt;model&gt; --out &lt;traces&gt;/spec_generation.json</code>
+    (OpenAI by default, key from <code>OPENAI_API_KEY</code>; <code>--api-url</code> for another endpoint). Then reload.</div>`;
+  const list = (xs) => xs.length ? `<span class="mono">${xs.map(esc).join(", ")}</span>` : `<span class="note">none</span>`;
+  return `<div class="card">
+    <div class="note">${esc(r.model)} at ${esc(r.api_url)}, ${esc(r.at)} · ${r.attempts.length} call(s)
+      · ${r.problems.length ? `<span class="F">problems left: ${esc(r.problems.join("; "))}</span>` : `<span class="S">passes the spec contract</span>`}</div>
+    <table style="margin:6px 0"><tr><td class="k">APs in both</td><td>${list(r.aps.both)}</td></tr>
+      <tr><td class="k">only generated</td><td>${list(r.aps.generated_only)}</td></tr>
+      <tr><td class="k">only hand-written</td><td>${list(r.aps.hand_only)}</td></tr></table>
+    ${r.attempts.map((a, i) => `<details ${i === r.attempts.length - 1 ? "open" : ""}><summary>${i ? "repair " + i : "first reply"}</summary>
+      ${i ? `<details><summary class="note">repair prompt sent</summary><pre style="max-height:none">${esc(a.prompt)}</pre></details>` : ""}
+      <pre style="max-height:none">${esc(JSON.stringify(a.reply, null, 2))}</pre></details>`).join("")}
+    </div>`;
 }
 
 let promptAsk = 0;
