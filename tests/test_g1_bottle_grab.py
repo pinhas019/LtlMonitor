@@ -126,3 +126,22 @@ def test_never_grasping_fails_at_the_horizon(tmp_path):
 def test_a_camera_that_never_starts_is_caught(tmp_path):
     r = _run(_episode(tmp_path, grasp_at=3.0, lift=0.15, cam=False))
     assert r["cause"] == "camera_silent", r
+
+
+def test_trace_has_one_row_per_tick_and_marks_the_violation(tmp_path):
+    trace = []
+    r = episodes.run(episodes.events(_episode(tmp_path, tip_at=6.0)), SPEC, GOnly(SPEC), trace=trace)
+    assert len(trace) == int(episodes.HORIZON_S * 10) + 1
+    row = next(x for x in trace if x["t"] == r["t_detect"])
+    assert row["status"][r["cause"]] == "VIOLATED" and row["aps"]["bottle_tipped"]
+    json.dumps(trace)   # the viewer reads it as JSON
+
+
+def test_viewer_serves_only_files_under_its_roots(tmp_path):
+    from skill_monitor.frontend.web import page_syntax_problems
+    from skill_monitor.sim import viewer
+    (tmp_path / "a.jpg").write_bytes(b"x")
+    assert viewer.inside(tmp_path, "a.jpg")
+    assert viewer.inside(tmp_path / "sub", "../a.jpg") is None
+    assert viewer.inside(tmp_path, "/etc/passwd") is None
+    assert page_syntax_problems(viewer.PAGE) in ([], ["node is not installed, so the page's JavaScript was not checked"])

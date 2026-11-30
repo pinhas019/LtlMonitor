@@ -52,20 +52,94 @@ gets the same 1 s window for its first message as it gets between messages.
 The monitor keeps ticking to that horizon even when the topics stop. That is how a
 stack that goes quiet is caught.
 
-## Replaying episodes as topics and evaluating
+## Architecture
+
+UML (class, sequence, deployment): [uml/black_box_episodes.md](uml/black_box_episodes.md).
+
+| piece | file | what it does | needs |
+|---|---|---|---|
+| episode → events | `sim/episodes.py` `events()` | turns `steps.jsonl` and `frames.jsonl` into (sim time, topic, message), the way a subscriber would receive them | stdlib |
+| runner | `sim/episodes.py` `run()` | ticks at the adapter's 10 Hz to the 25 s horizon: fold → sensor values → APs → automata. It can record a per-tick trace | the monitor passed in |
+| engine | `core/automata.py` `MultiMonitor` | one Büchi automaton per formula and failure mode | Spot |
+| batch eval | `sim/episodes.py` `evaluate()` | every episode under a dataset dir → `results.csv` (+ `traces/*.json`); labels are joined after the run | Spot |
+| viewer | `sim/viewer.py` + `viewer.html` | browse results and traces: camera frame, signals, every AP and failure mode over time | stdlib + a browser |
+| live player | `sim/episodes.py` `play()` | publishes an episode on the adapter's topics, for the live console | rclpy (**never run**) |
+
+Only the batch eval needs Spot, and Spot exists only in the monitor image. Everything
+after it (the CSV, the traces, the viewer) runs on the plain host.
+
+## Install
+
+**Host** (tests and the viewer): Python ≥ 3.10, no other dependencies.
 
 ```bash
-# real engine (needs spot) -- inside the monitor image:
-docker run --rm -v $PWD:/work:ro -w /work --entrypoint bash skill-monitor/monitor:dev -c \
-  'source /opt/ros/humble/setup.bash; export PYTHONPATH=/work:/usr/lib/python3.10/site-packages:$PYTHONPATH;
-   python3 -m skill_monitor.sim.episodes eval Frames/rl_results_failed_20261111/rl_results_failed --out results.csv'
+cd ~/skillMonitor
+pip install -e '.[test]'        # or just run from the repo root: python3 -m ...
+```
 
-# live, for the console (needs a ROS graph):
+**Monitor image** (the real engine): `skill-monitor/monitor:dev`, ROS 2 Humble + Spot 2.12
+built from source, about 10 minutes the first time:
+
+```bash
+docker build -f deploy/Dockerfile.monitor -t skill-monitor/monitor:dev .
+```
+
+**Data:** a dataset dir laid out as `<...>/episodes/ep_NNNN/{steps.jsonl, frames.jsonl,
+frames/*.jpg}`, with `failed_episodes.csv` at its root for the labels. The one used here
+is `Frames/rl_results_failed_20261111/rl_results_failed/`, which is untracked (2 GB).
+
+## Run
+
+```bash
+# 1. tests -- host, no ROS, no Spot (the engine is a stand-in)
+python3 -m pytest tests/test_g1_bottle_grab.py; echo EXIT=$?
+
+# 2. evaluate every episode with the real engine -- monitor image, ~45 s for 129 episodes
+DATA=Frames/rl_results_failed_20261111/rl_results_failed
+OUT=$PWD/output/episodes; mkdir -p $OUT
+docker run --rm -u $(id -u):$(id -g) -v $PWD:/work:ro -v $OUT:/out -w /work \
+  --entrypoint bash skill-monitor/monitor:dev -c \
+  "source /opt/ros/humble/setup.bash; export PYTHONPATH=/work:/usr/lib/python3.10/site-packages:\$PYTHONPATH;
+   python3 -m skill_monitor.sim.episodes eval $DATA --out /out/results.csv --traces /out/traces"
+
+# 3. browse it -- host
+python3 -m skill_monitor.sim.viewer $DATA --results $OUT/results.csv --traces $OUT/traces
+# open http://127.0.0.1:8090  (--port N if 8090 is taken)
+
+# live, for the console (needs a ROS graph; written, not yet run):
 python3 -m skill_monitor.sim.episodes play <ep_dir>
 ```
 
-The labels in `failed_episodes.csv` are joined after the run. The monitor never
-sees them.
+Step 2 prints the summary below and writes one CSV row per episode (verdict, cause,
+detection time, every failure mode's first violation time, the label) plus one trace
+per episode (about 200 kB each, 27 MB for 129).
+
+## The viewer
+
+![episode viewer on a knocked-over bottle](img/episode_viewer.png)
+
+- **Left:** every episode, with the monitor's verdict, its cause and detection time, and
+  the dataset label. You can filter by label, verdict and whether the cause agrees, or
+  search by path.
+- **Top:** the monitor's verdict next to the dataset label. The label is marked as joined
+  after the run, because the monitor never sees it.
+- **Camera:** the head-camera frame at the current tick. The recorded JPEGs have R and B
+  swapped; an SVG colour-matrix filter swaps them back on display, and the files are
+  untouched.
+- **At this tick:** every sensor value the adapter produced, and the formulas violated
+  so far.
+- **Timeline:** lift, tilt, contact groups and shift as lines. Below them, every AP
+  (green = true), then every failure mode and property (red from the tick the monitor
+  ruled it violated). Click to seek, or ▶ to play at real time.
+- **Deep link:** `#ep=<episode path>&t=<seconds>` opens an episode at a time. The URL
+  updates as you pick one, so it can be pasted to someone else.
+
+The viewer is read-only, binds to 127.0.0.1, and serves only the page, the results, the
+traces and JPEGs under the dataset dir.
+
+It is a separate page from the live console (`frontend/web.py`). The console renders
+a live stream with no episode list and no scrubbing. Feeding it recorded episodes means
+running `play` through the ROS path, which has the freshness gap described below.
 
 ### First result (2026-11-30, 129 failed episodes with raw data)
 

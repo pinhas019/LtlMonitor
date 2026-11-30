@@ -31,7 +31,7 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 | `skill_monitor/frontend/` | **Operator surface.** Skill Center control panel. | core (via ROS topics only) |
 | `skill_monitor/describer/` | Free-language description → validated spec. | core |
 | `skill_monitor/specs/` | The specs. Reach them with `skill_monitor.spec_path("g1")`. `specs/descriptions/` holds the plain-text skill descriptions and sensor schemes they are written from. | — |
-| `skill_monitor/sim/` | Recorded episodes replayed as topics, and the monitor evaluated over them ([docs/black_box_episodes.md](docs/black_box_episodes.md)). | core |
+| `skill_monitor/sim/` | Recorded episodes replayed as topics, the monitor evaluated over them, and the episode viewer ([docs/black_box_episodes.md](docs/black_box_episodes.md)). | core |
 | `tests/` | Pure-python, no ROS, no hardware. | all |
 | `deploy/` | Dockerfiles for the two images. | — |
 | `sim/` | MuJoCo + Nav2 verification harness. | — |
@@ -71,14 +71,15 @@ writing a key the schema does not declare fails immediately.
 
 Given a skill description, a sensor scheme (JSON or free text) and topic data, write
 the adapter from the scheme and the spec from the description. The worked example
-is the G1 bottle grasp, evaluated over 129 recorded episodes:
-[docs/black_box_episodes.md](docs/black_box_episodes.md).
+is the G1 bottle grasp, evaluated over 129 recorded episodes and browsable in an episode
+viewer: [docs/black_box_episodes.md](docs/black_box_episodes.md) (architecture, install,
+run, the viewer), with UML in [docs/uml/black_box_episodes.md](docs/uml/black_box_episodes.md).
 
 ## Install
 
 ```bash
-pip install -e .          # or, on an older setuptools:
-echo /home/humanoid/skillMonitor > "$(python3 -c 'import site;print(site.getusersitepackages())')/skill-monitor.pth"
+pip install -e '.[test]'  # or, on an older setuptools, from the repo root:
+echo "$PWD" > "$(python3 -c 'import site;print(site.getusersitepackages())')/skill-monitor.pth"
 ```
 
 `core/` needs only the stdlib, so the tests run anywhere. `backend/` needs a ROS 2
@@ -88,13 +89,14 @@ images in `deploy/`, not by pip.
 ## Run
 
 ```bash
-python3 -m pytest                                   # 105 tests, no ROS needed
+python3 -m pytest; echo EXIT=$?                     # ~1240 tests, no ROS, no Spot
 python3 -m skill_monitor.frontend.skill_center            # control panel
 python3 -m skill_monitor.frontend.skill_center --mock     # simulated monitor, no ROS
 python3 -m skill_monitor.frontend.skill_center --mock --mock-llm   # …and no LLM
 python3 -m skill_monitor.backend.monitor_node   --formulas-file skill_monitor/specs/formulas_g1.json --passive
 python3 -m skill_monitor.backend.evaluator_node --adapter real_g1
-python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv   # needs spot
+python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv --traces traces/  # needs spot
+python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # episode GUI, :8090
 python3 -m skill_monitor.sim.episodes play <ep_dir>                          # needs rclpy
 ```
 
@@ -102,8 +104,8 @@ Build the images from the repo root (build context must be the root, so the whol
 package is copied):
 
 ```bash
-docker build -f deploy/Dockerfile.monitor   -t ltl-monitor:latest .
-docker build -f deploy/Dockerfile.evaluator -t ltl-client:latest  .
+docker build -f deploy/Dockerfile.monitor   -t skill-monitor/monitor:dev   .
+docker build -f deploy/Dockerfile.evaluator -t skill-monitor/evaluator:dev .
 ```
 
 ## History
