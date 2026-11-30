@@ -232,3 +232,13 @@ def test_viewer_prompts_say_what_would_be_sent(tmp_path):
     assert p["vision"]["frame"].endswith("000005.jpg") and p["vision"]["used_by_formulas"] == []
     assert "Current phase (from the robot's own monitor): Hold" in \
         p["vision"]["request"]["messages"][1]["content"][0]["text"]
+
+
+def test_viewer_shows_the_spec_generation_prompt():
+    from skill_monitor.core import adapter_spec
+    from skill_monitor.sim import viewer
+    p = viewer.spec_prompt(adapter_spec.load(episodes.ADAPTER).manifest())
+    assert p["description_file"].endswith("specs/descriptions/g1_bottle_grab.md")
+    assert "at least two contact groups" in p["prompt"]        # the owner's text, verbatim
+    assert "contact_groups" in p["prompt"] and "camera_fresh" in p["prompt"]  # adapter keys
+    assert "contact_groups" in p["schema_keys"]

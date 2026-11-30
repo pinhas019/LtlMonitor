@@ -250,6 +250,12 @@ the adapter and the sensor scheme. The viewer needs neither Spot nor ROS.
   - The skill, its APs (rule, meaning and value now), properties and failure modes
     (status now), execution phases and end-of-episode conditions.
   - The adapter's keys, with their values now.
+  - **Prompt that generates the spec** (`/api/spec_prompt`): what
+    `describer/generate_formulas.formulas_prompt` sends to produce the APs, formulas
+    and phases, built from `specs/descriptions/g1_bottle_grab.md` and the adapter's
+    keys, plus the repair prompt. This spec was written by hand from the same
+    description; the generator's rule 1 demands a sensor rule on every AP, so the camera
+    APs are hand-added.
   - **Sent to a language model:** both texts for this tick, rendered by
     `core/llm_prompt.py`, the builder the evaluator itself calls.
     - *Text model:* the evaluator's prompt for APs without a rule that the monitor needs.
