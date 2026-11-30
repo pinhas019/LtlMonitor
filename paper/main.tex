@@ -88,8 +88,8 @@ description. The engine between them is the same for every robot and every skill
       the scheme declares and the specification only what the adapter provides
       (Sec.~\ref{sec:arch}).
 \item A tick-synchronous engine: deterministic B\"uchi automata stepped once per tick over
-      windowed observations, with execution phases, named failure modes in a closed fault
-      taxonomy, and an explicit no-data verdict (Sec.~\ref{sec:formal}).
+      windowed observations with explicit freshness, so silence is an observable, and
+      named failure modes that report a cause and a detection time (Sec.~\ref{sec:formal}).
 \item An engine designed to stay unchanged across skills and embodiments; here it runs a
       grasping spec over a new humanoid adapter without engine changes
       (Sec.~\ref{sec:eval}). \todo{E1: the navigation spec over the other adapters and the
@@ -109,7 +109,8 @@ RTLola~\cite{baumeister2020rtlola} and R2U2~\cite{reinbacher2014r2u2} target avi
 real-time guarantees. For ROS, ROSRV~\cite{huang2014rosrv} interposes on the message bus,
 and ROSMonitoring~\cite{ferrando2020rosmonitoring} generates monitors from
 specifications over topics. \sys{} shares their topic-level view but adds the adapter/spec
-split, phases and a fault taxonomy aimed at an operator, and is built so that the same
+split with a checked key contract, tick and freshness semantics, and named failure modes
+aimed at an operator, and is built so that the same
 engine image runs against sim and robot. \todo{position against STL-robustness monitors.}
 
 \noindent\textbf{Skills and self-adaptation.} Skill platforms such as
@@ -174,11 +175,15 @@ terminal success condition $\tau^+$ holds at the last tick, and otherwise a
 progress properties $\Phi$; named failure modes $F$, each a formula with a name and a fault
 category; execution phases $\Pi$ with enter, exit, invariant and progress conditions and
 timing bounds; and terminal success and failure conditions. A failure mode is reported at
-the first tick its monitor is \textsc{Violated}. The category is a label for the operator,
-not a semantic class: \textsc{Safety} marks harm to the robot or its surroundings,
-\textsc{Invariant} a condition the skill needs (e.g.\ a live stack), and \textsc{Timeout}
-and \textsc{Progress} the phase bounds. The evaluation below uses $P$, $\Phi$, $F$ and
-$\tau^+$; phases and $\tau^-$ are part of the spec format but not exercised here. \todo{intervention ladder
+the first tick its monitor is \textsc{Violated}. The category is a label the spec's author
+chooses for the operator, not a semantic class; this spec uses \textsc{Safety} and
+\textsc{Invariant} only. The evaluation below uses $P$, $F$ and $\tau^+$. Phases, $\Phi$'s
+verdict and $\tau^-$ are part of the spec format but do not affect any verdict here.
+In this spec every failure mode is $\mathbf{G}\,\psi$ with $\psi$ propositional, and
+$\tau^+$ implies $\Phi$'s goal, so a per-tick Boolean check would give identical verdicts:
+the automata are exercised but not needed by this case study. \todo{a property with real
+temporal structure (response or until, e.g.\ ``once lifted, grasped until set down'') to
+show where they are.} \todo{intervention ladder
 CONTINUE $<$ WARN $<$ SLOW $<$ REPLAN $<$ HALT $<$ ABORT; shadow mode in this paper.}
 
 % =========================================================================
@@ -266,24 +271,12 @@ caught.
 \begin{table}[t]
 \centering
 \caption{The eight failure modes of the grasp spec, each $\mathbf{G}\,\psi$
-(copied from \texttt{formulas\_g1\_bottle\_grab.json}).}
+with APs expanded to their rules (generated from \texttt{formulas\_g1\_bottle\_grab.json};
+lengths in m, angles in rad).}
 \label{tab:modes}
 \scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lll@{}}
-\toprule
-Failure mode & $\psi$ (must hold at every tick) & Category \\
-\midrule
-\texttt{bottle\_knocked\_over} & $\mathit{tilt} \le 45^\circ$ & Safety \\
-\texttt{bottle\_fell} & $\mathit{lift} \ge -5$\,cm & Safety \\
-\texttt{bottle\_pushed\_away} & $\neg(\mathit{shift} > 10\,\mathrm{cm} \wedge \mathit{lift} < 3\,\mathrm{cm})$ & Invariant \\
-\texttt{dropped\_in\_air} & $\neg(\mathit{lift} > 3\,\mathrm{cm} \wedge \mathit{contacts} < 2)$ & Safety \\
-\texttt{robot\_fell} & $\mathit{pelvis}_z > 0.5\,\mathrm{m} \wedge g_z < -0.8$ & Safety \\
-\texttt{stack\_silent} & $\mathit{state\_fresh} \wedge \mathit{controller\_active}$ & Invariant \\
-\texttt{policy\_stale} & $\mathit{action\_age} < 0.5$\,s & Invariant \\
-\texttt{camera\_silent} & $\mathit{camera\_fresh}$ & Invariant \\
-\bottomrule
-\end{tabular}
+\input{tables/e2_modes}
 \end{table}
 
 % =========================================================================
@@ -304,8 +297,10 @@ rate awaits the successful episodes. Recall is also partly built in: the spec's 
 written over the same simulator state the harness's own success test reads, so the
 question E2 answers is whether a spec written from the description recovers the harness's
 outcome and names its cause, not whether failures are hard to see. A trivial baseline makes
-this concrete: ``the episode ended before 25\,s'' flags \nEarly{}/\nEpisodes{}, since the
-harness ends an episode early on most failures. What the monitor adds is the cause, the
+this concrete: ``the episode ended before 25\,s'' (strictly: before 24.9\,s, so that a
+full-length episode with one dropped final record still counts as full) flags
+\nEarly{}/\nEpisodes{}, since the harness ends an episode early on most failures; one of
+them is a \texttt{time\_limit} episode that ended at 24.8\,s. What the monitor adds is the cause, the
 detection time, and the \texttt{time\_limit} episodes that run the full 25\,s.
 
 Cause agreement depends on what counts as agreeing. Strictly, the first failure mode must
@@ -314,20 +309,23 @@ $\mapsto$ \texttt{stack\_silent} or \texttt{policy\_stale}; time limit $\mapsto$
 at the end): \nStrict{}/\nEpisodes{}. Leniently, a symptom also counts (a fallen bottle
 first seen dropped or pushed; a stopped controller first seen as a silent camera):
 \nAgree{}/\nEpisodes{}, i.e.\ every flagged episode. Both maps were written after the label
-counts had been seen. Most of the gap is \texttt{controller\_stopped}: when the controller
-stops the recorder stops too, and the camera, which publishes at 5--10\,Hz rather than
-50\,Hz, goes stale first in \leadStoppedCamera{}/46 of these episodes. Which silence is
+counts had been seen. Most of the gap is \texttt{controller\_stopped}: these recordings end
+when the controller stops, so both streams fall silent together, and the camera, which
+publishes at 5--10\,Hz rather than 50\,Hz, goes stale strictly first in
+\leadStoppedCamera{}/\nStopped{} of them. Which silence is
 reported first is therefore set by sample timing, not by the cause. \todo{report a stopped
 stack as one cause with its first silent source, rather than racing two modes.}
 
 All times are simulation time, which is what the labels use; wall time drifts from it by
 up to 4\,s in these recordings. A \texttt{bottle\_fallen} episode is flagged
 \leadFallenMin--\leadFallenMax\,s (median \leadFallenMedian\,s) before the harness ends
-it. This is not anticipation: the harness declares a fall with its own, later test, and the
-lead mostly measures the gap between the two thresholds. A stopped controller is flagged
-\lagStoppedMin--\lagStoppedMax\,s after the episode's last record, i.e.\ when the 1\,s
-freshness window declared in the adapter expires, rounded to the 10\,Hz tick: detection
-latency for silence is set by $\delta$, not by the engine.
+it. We do not read this as anticipation: the harness's own fall test fires later than the
+monitor's thresholds in every episode, and the lead measures the gap between the two tests.
+A stopped controller is flagged \lagStoppedMin--\lagStoppedMax\,s after the episode's last
+record. Each source's 1\,s freshness window expires 1\,s after that source's own last
+sample, and the camera's last frame precedes the last state record by up to a frame
+period, so the first silence is seen in under 1\,s from the end: detection latency for
+silence is set by $\delta$ and the sample rates, not by the engine.
 
 \begin{table}[t]
 \centering
@@ -361,7 +359,8 @@ robot computer.}
 The evaluation so far uses simulated data, failed episodes only, and one robot. The bottle
 pose and the hand contact forces are simulator ground truth; on a real G1 neither is a
 topic, and they would have to come from perception and tactile sensing with their own
-noise and latency. The monitor
+noise and latency. The case-study spec is temporally shallow (Sec.~\ref{sec:formal}), so
+this evaluation does not yet show what the automata add over per-tick rules. The monitor
 runs in shadow mode: it reports, it does not intervene. The specification was written by
 hand from the description, and generating it is left to future work. The spec's author had seen the label counts
 and signal ranges before writing it, and changed one rule (the first-message freshness

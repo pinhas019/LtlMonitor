@@ -29,3 +29,7 @@ python3 paper/experiments/make_tables.py
 - E2 reports three numbers: recall (`\nCaught`), the trivial baseline "episode ended before 25 s" (`\nEarly`), and strict vs lenient cause agreement (`\nStrict`, `\nAgree`). The `STRICT` map in `experiments/make_tables.py` defines strict; both maps were written after the labels were seen.
 - Every `\todo{}`: authors, the 93 successful episodes (false-alarm rate), E1 (nav and real G1), E3 (image channel), E4 (overhead), the ROS-services replay check, the SONIC citation, the Spot determinism check on load, the evaluator consuming ticks in the live services.
 - The numbers are optimistic until a held-out split exists: the spec's author saw the labels. See `docs/black_box_episodes.md`.
+
+## Adversarial review loop
+
+- Pass 1 of 3 done (semantics, baseline, strict agreement, generated mode table). Next: literature, every bib entry verified by DOI before use.

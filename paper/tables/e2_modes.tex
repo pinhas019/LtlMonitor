@@ -1,0 +1,14 @@
+\begin{tabular}{@{}lp{0.52\columnwidth}l@{}}
+\toprule
+Failure mode & $\psi$ (must hold at every tick) & Category \\
+\midrule
+\texttt{bottle\_knocked\_over} & \raggedright\texttt{not (bottle\_tilt\_rad > 0.785)} & Safety \\
+\texttt{bottle\_fell} & \raggedright\texttt{not (bottle\_lift\_m < -0.05)} & Safety \\
+\texttt{bottle\_pushed\_away} & \raggedright\texttt{not (bottle\_shift\_m > 0.10 and bottle\_lift\_m < 0.03)} & Invariant \\
+\texttt{dropped\_in\_air} & \raggedright\texttt{not (bottle\_lift\_m > 0.03 and contact\_groups < 2)} & Safety \\
+\texttt{robot\_fell} & \raggedright\texttt{(pelvis\_z > 0.5 and gravity\_z < -0.8)} & Safety \\
+\texttt{stack\_silent} & \raggedright\texttt{(state\_fresh == True) and (controller\_mode == 'controller')} & Invariant \\
+\texttt{policy\_stale} & \raggedright\texttt{(vla\_age\_s < 0.5)} & Invariant \\
+\texttt{camera\_silent} & \raggedright\texttt{(camera\_fresh == True)} & Invariant \\
+\bottomrule
+\end{tabular}
