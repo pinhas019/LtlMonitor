@@ -1,38 +1,57 @@
 {
   "system": "G1 humanoid, bottle grasp, Isaac Sim 4.5 (PhysX) -- GR00T VLA + SONIC whole-body controller + residual RL",
   "source": "Dataset README (Frames/rl_results_failed_20261111/rl_results_failed/README.txt) and the field names/shapes observed in steps.jsonl and frames.jsonl. No system code was read.",
+  "rule": "RAW SENSOR TOPICS ONLY (operator's rule, 2026-11-30). The monitor sees what a real G1 could publish: camera, joint encoders, IMU, odometry, hand contact sensors. Simulator ground truth (the bottle's world pose) and the stack's own outputs (controller mode, VLA/RL internals) are never put on a topic the monitor subscribes to. The object is perceived from the camera.",
+  "topic_layout_status": "TODO(ask): the recordings hold one JSON record per 50 Hz step, not separate topics. The split below is PROPOSED -- names and message types to be confirmed by the system's owner.",
   "frames": {
-    "world": "Simulator world frame, z up, metres. The table top is at about z = 0.77."
+    "world": "Simulator world frame, z up, metres. The table top is at about z = 0.77.",
+    "pelvis": "Robot pelvis frame."
   },
   "topics": [
     {
-      "topic": "/g1/state",
-      "type": "std_msgs/msg/String",
-      "encoding": "JSON, one object per message",
+      "topic": "/g1/joint_states",
+      "type": "sensor_msgs/msg/JointState",
       "rate_hz": 50,
+      "recorded_as": "body_q, body_dq",
       "fields": {
-        "schema": {"type": "int", "doc": "Record schema version (1)."},
-        "type": {"type": "str", "doc": "Record kind, always 'tick'."},
-        "episode": {"type": "int", "doc": "Episode number within the run."},
-        "sim_time": {"type": "float", "unit": "s", "doc": "Simulator time."},
-        "wall": {"type": "float", "unit": "s", "doc": "Wall-clock time the record was written (UNIX)."},
-        "rl_step": {"type": "int", "doc": "Residual-RL decision counter."},
-        "body_q": {"type": "float[29]", "unit": "rad", "doc": "Body joint positions."},
-        "body_dq": {"type": "float[29]", "unit": "rad/s", "doc": "Body joint velocities."},
-        "sonic_target": {"type": "float[29]", "unit": "rad", "doc": "SONIC whole-body controller joint targets."},
-        "arm_offset": {"type": "float[7]", "doc": "Residual arm offset."},
-        "hand_cmd": {"type": "float[2]", "doc": "Hand open/close commands, left and right."},
-        "hand_q": {"type": "{left: float[7], right: float[7]}", "unit": "rad", "doc": "Hand joint positions."},
-        "root": {"type": "float[7]", "unit": "m, quaternion", "frame": "world", "doc": "Pelvis pose [x, y, z, qw, qx, qy, qz]. Quaternion order inferred from data (index 3 is about 1 when level): TODO(ask) confirm."},
-        "projected_gravity": {"type": "float[3]", "frame": "pelvis", "doc": "Unit gravity vector in the pelvis frame; [0, 0, -1] when upright."},
-        "bottle": {"type": "float[7]", "unit": "m, quaternion", "frame": "world", "doc": "Bottle pose [x, y, z, qw, qx, qy, qz], centre of the bottle. Same layout as root: TODO(ask) confirm."},
-        "contact_forces": {"type": "float[6]", "unit": "N", "doc": "Contact force per hand contact group (thumb, fingers, palm, ...). Group order: TODO(ask). The README grasp test is 'thumb + finger, or palm + 2 fingers, > 0.3 N'."},
-        "controller_mode": {"type": "str", "doc": "Active low-level controller; 'controller' while the stack is driving. Other values: TODO(ask)."},
-        "vla_token": {"type": "float[64]", "doc": "GR00T action token."},
-        "vla_frame": {"type": "int", "doc": "Camera frame index the VLA token was computed from."},
-        "vla_hands": {"type": "{left: float[7], right: float[7]}", "doc": "VLA hand targets."},
-        "vla_age_s": {"type": "float", "unit": "s", "doc": "Age of the VLA action in use."},
-        "rl": {"type": "{obs: float[53], mu: float[9], res: float[9], filt: float[9], step: int}", "doc": "Residual-RL observation, mean action, residual, filtered residual, step."}
+        "position": {"type": "float[29]", "unit": "rad", "doc": "Body joint encoder positions. Joint order: TODO(ask)."},
+        "velocity": {"type": "float[29]", "unit": "rad/s", "doc": "Body joint velocities."}
+      }
+    },
+    {
+      "topic": "/g1/hands/joint_states",
+      "type": "sensor_msgs/msg/JointState",
+      "rate_hz": 50,
+      "recorded_as": "hand_q.left ++ hand_q.right",
+      "fields": {
+        "position": {"type": "float[14]", "unit": "rad", "doc": "Hand joint encoders, left 7 then right 7. Which value means open or closed: TODO(ask)."}
+      }
+    },
+    {
+      "topic": "/g1/imu/gravity",
+      "type": "geometry_msgs/msg/Vector3Stamped",
+      "rate_hz": 50,
+      "recorded_as": "projected_gravity",
+      "fields": {
+        "vector": {"type": "Vector3", "frame": "pelvis", "doc": "Unit gravity vector in the pelvis frame from the IMU; z = -1 when upright. A gravity vector, not a full sensor_msgs/Imu: no rates or accelerations were recorded."}
+      }
+    },
+    {
+      "topic": "/g1/odom",
+      "type": "geometry_msgs/msg/PoseStamped",
+      "rate_hz": 50,
+      "recorded_as": "root [x, y, z, qw, qx, qy, qz]",
+      "fields": {
+        "pose": {"type": "Pose", "frame": "world", "doc": "Pelvis pose, accepted as odometry by the operator. PoseStamped, not nav_msgs/Odometry: no twist was recorded. Quaternion order of the recording inferred from data (index 3 is about 1 when level): TODO(ask)."}
+      }
+    },
+    {
+      "topic": "/g1/hands/contact_forces",
+      "type": "std_msgs/msg/Float32MultiArray",
+      "rate_hz": 50,
+      "recorded_as": "contact_forces",
+      "fields": {
+        "data": {"type": "float[6]", "unit": "N", "doc": "Hand contact-sensor force per contact group. Group order: TODO(ask). The README defines a grasp as thumb + finger or palm + two fingers above 0.3 N."}
       }
     },
     {
@@ -40,11 +59,25 @@
       "type": "sensor_msgs/msg/CompressedImage",
       "encoding": "jpeg; NOTE red and blue are swapped (policy-client byte order)",
       "rate_hz": "5 or 10 (per run, see camera_hz)",
+      "recorded_as": "frames/*.jpg, stamped by frames.jsonl received_wall",
       "fields": {
         "header.stamp": {"type": "time", "doc": "Time the frame was received by the policy client."},
         "format": {"type": "str", "doc": "'jpeg'."},
-        "data": {"type": "uint8[]", "doc": "Head (ego) camera JPEG."}
+        "data": {"type": "uint8[]", "doc": "Head (ego) camera JPEG, 640x480. The head moves with the torso, so the view is not fixed."}
       }
     }
-  ]
+  ],
+  "withheld": {
+    "bottle": "Simulator ground truth: the bottle's world pose. Never published to the monitor.",
+    "controller_mode": "Stack output, not a sensor.",
+    "vla_age_s": "Stack output, not a sensor.",
+    "vla_token": "Stack output, not a sensor.",
+    "vla_frame": "Stack output, not a sensor.",
+    "vla_hands": "Stack output, not a sensor.",
+    "rl": "Stack output (residual RL internals), not a sensor.",
+    "rl_step": "Stack output, not a sensor.",
+    "sonic_target": "Stack output (controller targets), not a sensor.",
+    "arm_offset": "Stack output, not a sensor.",
+    "hand_cmd": "Stack output (commands), not a sensor."
+  }
 }

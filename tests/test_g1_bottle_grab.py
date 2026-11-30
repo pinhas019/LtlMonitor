@@ -72,24 +72,34 @@ class GOnly:
 #: time asserted below is SIM time, which is what the labels and the 25 s mean.
 DRIFT = 1.2
 
+#: Fields the recordings hold that must never reach a topic: simulator ground truth and
+#: the stack's own outputs. Each gets a sentinel value the tests look for downstream.
+FORBIDDEN = ("bottle", "controller_mode", "vla_age_s", "vla_token", "vla_frame",
+             "vla_hands", "rl", "rl_step", "sonic_target", "arm_offset", "hand_cmd")
+SENTINEL = 987654.321
 
-def _episode(tmp_path, seconds=25.0, lift=0.0, tip_at=None, grasp_at=None, cam=True):
-    """A 50 Hz episode: bottle at z=0.8, optionally grasped+lifted or tipped over."""
+
+def _record(t, grasp=False, fallen=False):
+    r = {"wall": 1000.0 + DRIFT * t, "sim_time": t,
+         "body_q": [0.1] * 29, "body_dq": [0.0] * 29,
+         "hand_q": {"left": [0.0] * 7, "right": [0.5] * 7},
+         "root": [0, 0, 0.3 if fallen else 0.78, 1, 0, 0, 0],
+         "projected_gravity": [0, 0, -0.2 if fallen else -1],
+         "contact_forces": [0, 5, 5, 0, 0, 0] if grasp else [0] * 6}
+    for k in FORBIDDEN:
+        r[k] = SENTINEL
+    return r
+
+
+def _episode(tmp_path, seconds=25.0, grasp_at=None, fall_at=None, cam=True):
+    """A 50 Hz episode, optionally grasping (contacts) or falling (odom + IMU)."""
     ep = tmp_path / "ep_0001"
     (ep / "frames").mkdir(parents=True)
     with open(ep / "steps.jsonl", "w", encoding="utf-8") as f:
         for k in range(int(seconds * 50)):
             t = k / 50
-            q = [1, 0, 0, 0]
-            if tip_at is not None and t >= tip_at:
-                q = [math.cos(math.pi / 4), math.sin(math.pi / 4), 0, 0]
-            grasp = grasp_at is not None and t >= grasp_at
-            z = 0.8 + (lift if grasp and t >= grasp_at + 1 else 0.0)
-            f.write(json.dumps({
-                "wall": 1000.0 + DRIFT * t, "sim_time": t, "bottle": [0.4, 0.0, z] + q,
-                "root": [0, 0, 0.78, 1, 0, 0, 0], "projected_gravity": [0, 0, -1],
-                "contact_forces": [0, 5, 5, 0, 0, 0] if grasp else [0] * 6,
-                "controller_mode": "controller", "vla_age_s": 0.01}) + "\n")
+            f.write(json.dumps(_record(t, grasp=grasp_at is not None and t >= grasp_at,
+                                       fallen=fall_at is not None and t >= fall_at)) + "\n")
     with open(ep / "frames.jsonl", "w", encoding="utf-8") as f:
         for k in range(int(seconds * 5) if cam else 0):
             f.write(json.dumps({"file": f"{k:06d}.jpg",
@@ -101,20 +111,36 @@ def _run(ep):
     return episodes.run(episodes.events(ep), SPEC, GOnly(SPEC))
 
 
-def test_held_bottle_is_success(tmp_path):
-    r = _run(_episode(tmp_path, grasp_at=3.0, lift=0.15))
+def test_no_ground_truth_or_stack_output_reaches_a_topic(tmp_path):
+    evts = episodes.events(_episode(tmp_path, seconds=1.0, grasp_at=0.5))
+    assert str(SENTINEL) not in json.dumps([e[2] for e in evts])
+    assert {e[1] for e in evts} == {s.id for s in adapter_spec.load(episodes.ADAPTER).sources}
+
+
+def test_adapter_and_spec_name_no_forbidden_field():
+    raw = json.dumps(json.load(open(adapter_spec.skill_monitor.adapters_dir()
+                                    / f"{episodes.ADAPTER}.json", encoding="utf-8")))
+    spec = json.dumps(SPEC["atomic_propositions"])
+    for word in FORBIDDEN:
+        assert f'"{word}"' not in raw and f"{word} " not in spec, word
+    assert set(SCHEME["withheld"]) >= set(FORBIDDEN)
+    assert not set(SCHEME["withheld"]) & {t["topic"] for t in SCHEME["topics"]}
+
+
+def test_held_grasp_is_success(tmp_path):
+    r = _run(_episode(tmp_path, grasp_at=3.0))
     assert r["verdict"] == "SUCCESS", r
 
 
-def test_tipped_bottle_is_caught_when_it_tips(tmp_path):
-    r = _run(_episode(tmp_path, tip_at=6.0))
-    assert r["cause"] in {"bottle_knocked_over", "bottle_fell"}, r
+def test_falling_robot_is_caught_when_it_falls(tmp_path):
+    r = _run(_episode(tmp_path, grasp_at=3.0, fall_at=6.0))
+    assert r["cause"] == "robot_fell", r
     assert 6.0 <= r["t_detect"] <= 6.2
 
 
-def test_stack_going_quiet_is_caught(tmp_path):
+def test_sensors_going_quiet_are_caught(tmp_path):
     r = _run(_episode(tmp_path, seconds=2.0))
-    assert r["cause"] in {"stack_silent", "camera_silent"}, r
+    assert r["cause"] in {"sensors_silent", "camera_silent"}, r
     assert 2.0 < r["t_detect"] <= 2.0 + episodes.FRESH_S + 0.2
 
 
@@ -124,16 +150,16 @@ def test_never_grasping_fails_at_the_horizon(tmp_path):
 
 
 def test_a_camera_that_never_starts_is_caught(tmp_path):
-    r = _run(_episode(tmp_path, grasp_at=3.0, lift=0.15, cam=False))
+    r = _run(_episode(tmp_path, grasp_at=3.0, cam=False))
     assert r["cause"] == "camera_silent", r
 
 
 def test_trace_has_one_row_per_tick_and_marks_the_violation(tmp_path):
     trace = []
-    r = episodes.run(episodes.events(_episode(tmp_path, tip_at=6.0)), SPEC, GOnly(SPEC), trace=trace)
+    r = episodes.run(episodes.events(_episode(tmp_path, fall_at=6.0)), SPEC, GOnly(SPEC), trace=trace)
     assert len(trace) == int(episodes.HORIZON_S * 10) + 1
     row = next(x for x in trace if x["t"] == r["t_detect"])
-    assert row["status"][r["cause"]] == "VIOLATED" and row["aps"]["bottle_tipped"]
+    assert row["status"][r["cause"]] == "VIOLATED" and not row["aps"]["upright"]
     json.dumps(trace)   # the viewer reads it as JSON
 
 
@@ -145,3 +171,16 @@ def test_viewer_serves_only_files_under_its_roots(tmp_path):
     assert viewer.inside(tmp_path / "sub", "../a.jpg") is None
     assert viewer.inside(tmp_path, "/etc/passwd") is None
     assert page_syntax_problems(viewer.PAGE) in ([], ["node is not installed, so the page's JavaScript was not checked"])
+
+
+def test_live_adapter_writes_the_same_freshness_keys():
+    from skill_monitor.backend.adapters.declarative import DeclarativeAdapter
+    now = [100.0]
+    a = DeclarativeAdapter(episodes.ADAPTER, stale_after=1.0, clock=lambda: now[0])
+    a.state.update("imu", {"vector": {"x": 0, "y": 0, "z": -1.0}})
+    a._fresh.stamp("imu")
+    a.state.tick(0.0)
+    v = a.get_sensor_eval()
+    assert v["imu_fresh"] is True and v["camera_fresh"] is False and v["gravity_z"] == -1.0
+    now[0] += 2.0
+    assert a.get_sensor_eval()["imu_fresh"] is False
