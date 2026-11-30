@@ -119,7 +119,7 @@ flowchart LR
   subgraph HOST["«device» dev host"]
     DS[("«artifact» dataset dir<br/>steps.jsonl, frames/")]
     OUT[("«artifact» results.csv<br/>traces/*.json")]
-    VIEW["«component» viewer :8090"]
+    VIEW["«component» viewer :8092"]
     BR["«component» browser"]
   end
   DS -- "mounted :ro" --> EVAL

@@ -33,7 +33,7 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 | `skill_monitor/specs/` | The specs. Reach them with `skill_monitor.spec_path("g1")`. `specs/descriptions/` holds the plain-text skill descriptions and sensor schemes they are written from. | — |
 | `skill_monitor/sim/` | Recorded episodes replayed as topics, the monitor evaluated over them, and the episode viewer ([docs/black_box_episodes.md](docs/black_box_episodes.md)). | core |
 | `tests/` | Pure-python, no ROS, no hardware. | all |
-| `deploy/` | Dockerfiles for the two images. | — |
+| `deploy/` | One Dockerfile per service (monitor, evaluator, clock, gateway, supervisor, describer, skill center, test) and the compose stacks. | — |
 | `sim/` | MuJoCo + Nav2 verification harness. | — |
 
 The split that matters: **adapter = per embodiment, spec = per skill.** Two skills
@@ -42,21 +42,12 @@ what keeps the engine unchanged across skills.
 
 ## The wire contract
 
-Everything a client needs is published as plain JSON, so nothing that watches a
-monitor has to import this package, share its filesystem, or know the skill:
-
-| topic | who publishes | what |
-|---|---|---|
-| `/ltl/manifest` | monitor (latched) | the skill: APs, formulas, phases, failure modes, terminals |
-| `/ltl/adapter` | evaluator (latched) | the robot: sensor schema, topic → key map |
-| `/ltl/state_description` | monitor, per tick | phase, AP values, sensor values, risk, failure-mode status |
-| `/ltl/required_aps` | monitor, per tick | which APs to evaluate this step |
-| `/ltl/evaluations` | evaluator | AP booleans + `__confidence__`, `__stale__`, `__sensors__` |
-| `/ltl/load_spec` | anyone | a spec to adopt, validated against the adapter schema first |
-| `/ltl/spec_status` | monitor (latched) | accepted, or the problems that got it rejected |
-
-The two manifests are TRANSIENT_LOCAL, so a panel that connects mid-mission gets
-them immediately rather than waiting for a change that may never come.
+Everything a client needs is published as plain JSON on `/monitor/*` topics (tick,
+observation, verdict, adapter, manifest, command, load_spec, spec_status, status), so
+nothing that watches a monitor has to import this package, share its filesystem, or
+know the skill. The names live in `core/api.py`; every payload is in
+[docs/api.md](docs/api.md). The manifests are latched, so a panel that connects
+mid-mission gets them immediately.
 
 ## Adding a robot
 
@@ -90,13 +81,15 @@ images in `deploy/`, not by pip.
 
 ```bash
 python3 -m pytest; echo EXIT=$?                     # ~1240 tests, no ROS, no Spot
-python3 -m skill_monitor.frontend.skill_center            # control panel
+python3 -m skill_monitor.frontend.web --mock              # browser console, simulated monitor, :8080
+python3 -m skill_monitor.frontend.web                     # browser console on the real ROS graph
+python3 -m skill_monitor.frontend.skill_center            # older Tk control panel
 python3 -m skill_monitor.frontend.skill_center --mock     # simulated monitor, no ROS
 python3 -m skill_monitor.frontend.skill_center --mock --mock-llm   # …and no LLM
 python3 -m skill_monitor.backend.monitor_node   --formulas-file skill_monitor/specs/formulas_g1.json --passive
 python3 -m skill_monitor.backend.evaluator_node --adapter real_g1
 python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv --traces traces/  # needs spot
-python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # episode GUI, :8090
+python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # episode GUI, :8092
 python3 -m skill_monitor.sim.episodes play <ep_dir>                          # needs rclpy
 ```
 
