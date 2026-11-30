@@ -69,11 +69,13 @@ topics.
 Runtime verification (RV) offers the right shape of answer: a formal property, a monitor
 synthesised from it, and a verdict computed over the observed trace~\cite{leucker2009brief,
 bauer2011ltl}. Robotic RV frameworks exist~\cite{huang2014rosrv,ferrando2020rosmonitoring},
-but they are typically built per system: the property is written against that system's
-messages, and moving to a new robot or a new skill means rewriting both. Learned-policy
-failure detectors~\cite{agia2024sentinel,liu2023reflect} come from the other direction:
-they are general over tasks, but they give up the explicit, inspectable failure taxonomy an
-operator needs in order to act.
+and observe topics, but their properties are written directly against one system's message
+fields, so the robot-specific and the skill-specific parts of a property are not separated:
+moving the same skill to a new robot means rewriting it. Learned-policy failure
+detectors~\cite{agia2024sentinel,xu2025faildetect,gu2025safe} come from the other
+direction: they are general over tasks, but they need access to the policy and data to
+calibrate on, and they return a failure score rather than a named cause an operator can
+act on.
 
 We argue the two can meet if the monitor is \emph{split at the right seam}. Everything
 about the robot (which topics exist, which field means what, at what rate) belongs in a
@@ -103,15 +105,29 @@ description. The engine between them is the same for every robot and every skill
 \section{Related Work}
 
 \noindent\textbf{Runtime verification.} LTL monitoring over finite prefixes is well
-understood~\cite{bauer2011ltl}; tools differ mainly in specification language and target
-(see~\cite{falcone2021taxonomy} for a taxonomy). Stream-based monitors such as
-RTLola~\cite{baumeister2020rtlola} and R2U2~\cite{reinbacher2014r2u2} target avionics with
-real-time guarantees. For ROS, ROSRV~\cite{huang2014rosrv} interposes on the message bus,
-and ROSMonitoring~\cite{ferrando2020rosmonitoring} generates monitors from
-specifications over topics. \sys{} shares their topic-level view but adds the adapter/spec
-split with a checked key contract, tick and freshness semantics, and named failure modes
-aimed at an operator, and is built so that the same
-engine image runs against sim and robot. \todo{position against STL-robustness monitors.}
+understood: safety properties are refuted by finite bad prefixes~\cite{kupferman2001safety},
+and three-valued semantics separate refuted, satisfied and open
+prefixes~\cite{bauer2011ltl}; tools differ mainly in specification language and target
+(see~\cite{leucker2009brief,falcone2021taxonomy}, and~\cite{luckcuck2019survey} for
+autonomous robots). Stream-based monitors such as RTLola~\cite{baumeister2020rtlola} and
+R2U2~\cite{reinbacher2014r2u2} target avionics with real-time guarantees. For ROS,
+ROSRV~\cite{huang2014rosrv} interposes on the message bus, and
+ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2} already separates
+the oracle from the ROS instrumentation, which is configured per topic. \sys{} shares
+this topic-level, black-box view. What it adds is narrower: a typed key contract between
+a per-robot adapter and a per-skill spec, checked on load; a clocked semantics in which
+staleness is an observable, so a stack that stops publishing is a verdict rather than an
+absence of events; and verdicts phrased as named failure modes with a detection time.
+
+\noindent\textbf{Signal temporal logic.} STL~\cite{maler2004stl} monitors real-valued
+signals directly, and its robustness semantics~\cite{fainekos2009robustness} gives a margin
+rather than a Boolean; RTAMT~\cite{yamaguchi2024rtamt} provides online STL monitors with a
+ROS integration. Our atomic propositions are thresholds over real values, so every failure
+mode in Table~\ref{tab:modes} is expressible in STL, and a robustness margin would say how
+close an episode came to a threshold, which our Boolean verdict does not. We use LTL over
+thresholded propositions because the spec is meant to be read and edited by the system's
+owner, and because an off-the-shelf DBA gives each formula a constant-time step;
+\todo{compare against an RTAMT monitor of the same spec on the same episodes.}
 
 \noindent\textbf{Skills and self-adaptation.} Skill platforms such as
 SkiROS2~\cite{mayr2023skiros2} attach pre- and postconditions to skills in the
@@ -122,12 +138,26 @@ ROSDiscover~\cite{timperley2022rosdiscover}) find architectural misconfiguration
 run time. All of these assume access to the system's architecture or code; \sys{} assumes
 only its topics.
 
-\noindent\textbf{Failure detection for learned policies.} Recent work monitors generative
-policies for consistency and progress~\cite{agia2024sentinel} or explains failures after
-the fact with language models~\cite{liu2023reflect}. These are task-general but produce a
-score or a narrative rather than a named, formally defined fault. Synthesis from temporal
-logic~\cite{kressgazit2018synthesis} goes the other way, constructing controllers that are
-correct by design; we only observe.
+\noindent\textbf{Execution monitoring and fault diagnosis.} Execution monitoring in
+robotics~\cite{pettersson2005survey} and fault detection and diagnosis in robotic
+systems~\cite{khalastchi2018fdd} have long distinguished model-based detectors, which need
+a model of the system, from data-driven ones, which need training data from it. \sys{} is
+model-based, but its model is of the \emph{skill's} observable outcome, written from a
+description, not of the robot's dynamics.
+
+\noindent\textbf{Failure detection for learned policies.} Detectors for learned policies
+score failure from the policy's own signals: Sentinel~\cite{agia2024sentinel} checks the
+temporal consistency of a generative policy's action samples and asks a vision-language
+model about progress; FAIL-Detect~\cite{xu2025faildetect} learns uncertainty scores from
+successful rollouts only and thresholds them with conformal prediction; and
+SAFE~\cite{gu2025safe} reads a VLA's internal features. They are task-general and need no
+hand-written spec, but they need access to the policy (its samples or its features) and
+data to train or calibrate on, and they output a score rather than a named cause.
+REFLECT~\cite{liu2023reflect} is closer to diagnosis: a language model explains a failure
+from a summary of multisensory data, and proposes a correction. \sys{} is complementary:
+it needs neither the policy nor training data, at the price of a spec. Synthesis from
+temporal logic~\cite{kressgazit2018synthesis} goes the other way, constructing controllers
+that are correct by design; we only observe.
 
 % =========================================================================
 \section{Formal Model}\label{sec:formal}
@@ -249,7 +279,7 @@ services (publish on the topics), and show the verdicts match.}
 
 \noindent\textbf{System, as described to the monitor.} A Unitree G1 stands at a table with one
 bottle. A GR00T vision-language-action model~\cite{nvidia2025gr00t} drives a whole-body
-controller \todo{cite SONIC}, with a residual RL policy on the arm, in Isaac Sim. The
+controller (SONIC~\cite{luo2025sonic}), with a residual RL policy on the arm, in Isaac Sim. The
 scheme declares two topics: a 50\,Hz JSON state stream (pelvis and bottle poses, projected
 gravity, six hand contact-group forces, controller mode, age of the policy action, \dots)
 and the head camera at 5--10\,Hz.
