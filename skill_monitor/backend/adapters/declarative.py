@@ -37,12 +37,17 @@ def _msg_class(type_str: str):
 def _qos(spec):
     if isinstance(spec, int):
         return spec
+    if spec == "sensor_data":
+        # best effort, small depth: what camera / point-cloud publishers use. A reliable
+        # subscription to a best-effort publisher receives NOTHING, silently.
+        from rclpy.qos import qos_profile_sensor_data
+        return qos_profile_sensor_data
     if spec == "action_status":
         # Action status topics are TRANSIENT_LOCAL by convention; a bare depth here
         # silently misses statuses published before we subscribed.
         from rclpy.qos import qos_profile_action_status_default
         return qos_profile_action_status_default
-    raise ValueError(f"unknown qos {spec!r} (use an int depth or 'action_status')")
+    raise ValueError(f"unknown qos {spec!r} (use an int depth, 'sensor_data' or 'action_status')")
 
 
 def _decode(kind, msg):
@@ -65,8 +70,9 @@ def _decode(kind, msg):
 
 
 class DeclarativeAdapter(SensorAdapter):
-    def __init__(self, descriptor="real_g1", stale_after: float = 2.0, clock=None):
-        self.spec = adapter_spec.load(descriptor)
+    def __init__(self, descriptor="real_g1", stale_after: float = 2.0, clock=None,
+                 bindings: dict | None = None):
+        self.spec = adapter_spec.load(descriptor, bindings=bindings)
         self.SCHEMA = self.spec.docs()          # instance attr: schema is per descriptor
         self.state = adapter_spec.SensorState(self.spec)
         tracked = [s.id for s in self.spec.sources if s.tracked]
@@ -101,7 +107,17 @@ class DeclarativeAdapter(SensorAdapter):
         return self.spec.keys()
 
     def register_subscriptions(self, node) -> None:
+        # Here, not in __init__: an unbound adapter still serves its schema (tests, the
+        # describer); it only cannot RUN.
+        missing = adapter_spec.unbound_required(self.spec)
+        if missing:
+            raise ValueError(
+                f"adapter {self.spec.name!r}: required input slot(s) {missing} are not bound "
+                f"to a topic; bind them in the host config's `inputs` "
+                f"(skill_monitor/interface/inputs.yaml)")
         for src in self.spec.sources:
+            if src.topic is None:               # an optional slot the host left unbound
+                continue
             node.create_subscription(
                 _msg_class(src.type), src.topic,
                 (lambda msg, _s=src: self._on_message(_s, msg)), _qos(src.qos))

@@ -762,7 +762,9 @@ _STEP_OPTIONAL = ("threshold",)
 
 _SOURCE_FIELDS: dict[str, _Check] = {
     "id": STRING,
-    "topic": STRING,
+    # null = an input slot the host has not bound (an optional one on a running monitor;
+    # any one of an unbound descriptor read only for its schema). skill_monitor/host_config.py
+    "topic": STRING_OR_NULL,
     "type": STRING,
     "expected_hz": NUMBER,
     "max_age_s": NUMBER,

@@ -4,23 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skill-monitor"
-version = "0.1.0"
+dynamic = ["version"]   # VERSION: the release a host pins (v<VERSION> tags)
 description = "Runtime progress monitoring for robot skills, synthesized from free-language descriptions"
 requires-python = ">=3.10"
-# Deliberately no install_requires: rclpy and spot are supplied by the ROS
-# environment / Docker image, not by pip, and core/ needs neither.
+# rclpy and spot are supplied by the ROS environment / Docker image, not by pip, and
+# core/ needs neither. PyYAML: the host config and the interface contract
+# (skill_monitor/host_config.py, skill_monitor/interface/); ros:humble ships it.
+dependencies = ["PyYAML>=5.4"]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "PyYAML>=5.4"]
 
 [project.scripts]
 skill-center = "skill_monitor.frontend.skill_center:main"
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
 
 [tool.setuptools.packages.find]
 include = ["skill_monitor*"]
 
 [tool.setuptools.package-data]
-skill_monitor = ["specs/*.json", "sim/viewer.html"]
+skill_monitor = ["specs/*.json", "sim/viewer.html", "interface/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

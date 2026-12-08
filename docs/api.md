@@ -59,6 +59,15 @@ sequenceDiagram
   P->>P: enforce both legs if enabled
 ```
 
+## The contract as YAML
+
+`skill_monitor/interface/outputs.yaml` lists the topics below with their direction, QoS
+and payload pointer, and `skill_monitor/interface/inputs.yaml` lists the input slots a
+host binds. Both are generated from this module and the descriptors, and are stamped
+with the repo's `VERSION`. In `/monitor/adapter`, a source's `topic` is `null` when that
+input slot is unbound: an optional slot the host left out, or any slot of a descriptor
+read only for its schema.
+
 ## Topic names
 
 Declared once as constants in `core/api.py`. Nothing else in the repo may contain a

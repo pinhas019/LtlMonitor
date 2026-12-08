@@ -80,7 +80,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.evaluator
     image: skill-monitor/evaluator:${TAG:-dev}
-    command: ["--adapter", "${ADAPTER:-real_g1}"]
+    # The host config binds the adapter's input slots to this robot's topics
+    # (skill_monitor/host_config.py); real_g1 names none of its own.
+    command: ["--host-config", "/config/${HOST_CONFIG:-host.yaml}"]
     volumes: *config-ro
     depends_on: [clock]
 

@@ -1,6 +1,6 @@
 {
   "name": "real_g1",
-  "doc": "The real TRAV-metric-map G1 -- no Nav2, no lidar. Camera-derived range, a JSON path_manager status, T265 odometry for pose and twist, and /next_waypoint for the commanded goal.",
+  "doc": "A legged robot navigating waypoints with no Nav2 and no lidar: odometry for pose and twist, a depth point cloud for range, a JSON navigation status, the commanded waypoint. Input SLOTS only: the host binds each source id to its topic (skill_monitor/host_config.py).",
   "schema": [
     "pose_schema.json",
     "nav_schema.json"
@@ -15,7 +15,6 @@
   "sources": [
     {
       "id": "odom",
-      "topic": "/t265/odom/sample",
       "type": "nav_msgs/msg/Odometry",
       "tracked": true,
       "steps": [
@@ -82,7 +81,6 @@
     },
     {
       "id": "goal",
-      "topic": "/next_waypoint",
       "type": "geometry_msgs/msg/PointStamped",
       "tracked": false,
       "steps": [
@@ -112,7 +110,6 @@
     },
     {
       "id": "points",
-      "topic": "/depth_anything/points",
       "type": "sensor_msgs/msg/PointCloud2",
       "decode": "pointcloud_xyz",
       "tracked": true,
@@ -133,7 +130,6 @@
     },
     {
       "id": "status",
-      "topic": "/path_manager/status",
       "type": "std_msgs/msg/String",
       "decode": "json",
       "tracked": true,
@@ -181,7 +177,6 @@
     },
     {
       "id": "vision",
-      "topic": "/vision/goal_similarity",
       "type": "std_msgs/msg/Float32",
       "tracked": false,
       "steps": [
@@ -195,7 +190,6 @@
     },
     {
       "id": "camera",
-      "topic": "/depth_anything/color_image",
       "type": "sensor_msgs/msg/Image",
       "expected_hz": 20.0,
       "max_age_s": 5.0,
