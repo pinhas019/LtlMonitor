@@ -2,19 +2,19 @@
 \toprule
 Dataset label & Monitor cause & $n$ \\
 \midrule
-\texttt{bottle\_fallen} (53) & \texttt{bottle\_knocked\_over} & 40 \\
- & \texttt{dropped\_in\_air} & 8 \\
- & \texttt{bottle\_pushed\_away} & 5 \\
+\texttt{bottle\_fallen} (53) & \texttt{phase:Hold:progress} & 36 \\
+ & \texttt{camera\_silent} & 15 \\
+ & \texttt{sensors\_silent} & 2 \\
 \addlinespace
 \texttt{controller\_stopped} (46) & \texttt{camera\_silent} & 34 \\
- & \texttt{stack\_silent} & 12 \\
+ & \texttt{sensors\_silent} & 12 \\
 \addlinespace
-\texttt{time\_limit} (27) & \texttt{not\_held\_at\_end} & 16 \\
+\texttt{time\_limit} (27) & \texttt{phase:Reach:timeout} & 14 \\
  & \texttt{SUCCESS} & 8 \\
- & \texttt{dropped\_in\_air} & 3 \\
+ & \texttt{phase:Hold:progress} & 5 \\
 \addlinespace
-\texttt{tracking\_blocked} (2) & \texttt{stack\_silent} & 2 \\
+\texttt{tracking\_blocked} (2) & \texttt{sensors\_silent} & 2 \\
 \addlinespace
-\texttt{recorder\_closed} (1) & \texttt{stack\_silent} & 1 \\
+\texttt{recorder\_closed} (1) & \texttt{phase:Hold:progress} & 1 \\
 \bottomrule
 \end{tabular}

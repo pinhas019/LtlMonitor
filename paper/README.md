@@ -17,6 +17,8 @@ docker run --rm -u $(id -u):$(id -g) -v $PWD:/p -w /p texlive/texlive:latest-med
 # 1. evaluate (needs spot: the monitor image) -> paper/data/*.csv
 #    see docs/black_box_episodes.md for the docker line
 python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out paper/data/g1_grasp_failed_129.csv
+python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out paper/data/g1_grasp_failed_129_sonnet.csv \
+    --spec skill_monitor/specs/generated/g1_bottle_grab_sonnet.json
 # 2. CSV -> tables/*.tex (the table and the \nCaught-style macros used in the text)
 python3 paper/experiments/make_tables.py
 ```
@@ -37,3 +39,7 @@ python3 paper/experiments/make_tables.py
 - Pass 3 of 3 done (claims each hold without their TODO; offline replay and ground-truth caveats up front; baseline = clean duration gap, 102; exact/lenient agreement; terms defined; Luckcuck year = print year).
 - User decisions after pass 3 (2026-11-30): keep the title and earn it by running E1; add a property with real temporal structure and rerun the 129. The first example, `G(lifted -> (grasped U !lifted))`, turned out to have the same bad prefixes as `dropped_in_air` (checked with Spot), so the user chose the latch `G(held_high -> G lifted)` instead; fix the engine so a stopped stack is one cause (first silent source as detail) instead of racing `camera_silent` vs `stack_silent`, then rerun; stop text passes and switch to experiments. Blocker: raw streams for the 93 successful episodes are not on this PC (only `Frames/rl_results_failed_20261111`).
 - Raw-topics rule (2026-11-30): the monitor may use only camera, encoders, IMU, odometry and contacts, never sim ground truth or stack outputs. The current spec uses `bottle_*` (ground truth), `controller_mode` and `vla_age_s` (stack outputs), so every E2 number is labelled an upper bound in the paper. The latch and the stack-cause fix wait for the camera-based raw-topic adapter (the user's call), then rerun on raw topics.
+
+## Adversarial review loop, round 2 (2026-12-08)
+
+- Pass 1: the paper now reports the raw-topics run (regenerated with the monitor image; it reproduces `docs/black_box_episodes.md`: 121/129, lenient 103, falls 36/15/2) instead of the superseded ground-truth run. Exact map rewritten for raw-topic causes (28/129; nothing can name a fall). Gain over the ended-early baseline is stated as exactly the 19 flagged `time_limit` episodes; 17 falls are flagged only because the recording stops. Formal model: windows defined by stamps, determinism scoped to stamp-ordered replay; sink claim restricted to G(psi); why Büchi + terminal predicate rather than LTLf; the phase machine defined, since phase faults now decide most verdicts. The Sonnet-generated spec is one caveated paragraph in E2 (121/129, same verdicts, 83/121 at the same tick), not a contribution: **the user's call whether it stays**.

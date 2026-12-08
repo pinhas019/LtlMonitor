@@ -334,7 +334,8 @@ The offline runner steps the same phase machine as the live monitor
 which the rule now forbids. It flagged 121/129, with fall causes such as `knocked_over`
 detected at least 1.0 s (median 1.1 s) before the episode ended. That number used
 privileged state and is kept only as a reference; the paper does not quote it as a
-result.
+result. The paper (`paper/`, branch `paper/ral-draft`) quotes the raw-topics run above,
+regenerated into `paper/data/` by the same command.
 
 ### What this run is, and what it is not
 

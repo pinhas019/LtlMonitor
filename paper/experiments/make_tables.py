@@ -12,23 +12,27 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-DATA = HERE / "data" / "g1_grasp_failed_129.csv"
+DATA = HERE / "data" / "g1_grasp_failed_129.csv"            # hand-written spec, raw topics
+SONNET = HERE / "data" / "g1_grasp_failed_129_sonnet.csv"   # Sonnet-generated spec
 OUT = HERE / "tables"
 SPEC = HERE.parent / "skill_monitor" / "specs" / "formulas_g1_bottle_grab.json"
 TRUE_WHEN = re.compile(r"True when (.+?)\.(?:\s|$)")  # mirrors spec_contract.rule_of
 HORIZON_S = 25.0
 #: Strict agreement: the monitor's cause names the labelled event itself, not a
-#: symptom of it (a stopped controller silences the camera too, so camera_silent
-#: is a symptom; a fallen bottle that was first seen dropped or pushed is not "fallen").
+#: symptom of it. Raw topics only: no rule sees the bottle, so nothing names a fall
+#: (a lost grasp is its symptom); a stopped stack is named by its proprioceptive
+#: streams going quiet, not by the camera's; a time limit is named by "never grasped"
+#: or "not held at the end", not by a grasp lost earlier.
 STRICT = {
-    "bottle_fallen": {"bottle_knocked_over", "bottle_fell"},
-    "controller_stopped": {"stack_silent", "policy_stale"},
-    "tracking_blocked": {"stack_silent", "policy_stale"},
-    "recorder_closed": {"stack_silent", "camera_silent"},
-    "time_limit": {"not_held_at_end"},
+    "bottle_fallen": set(),
+    "controller_stopped": {"sensors_silent"},
+    "tracking_blocked": {"sensors_silent"},
+    "recorder_closed": {"sensors_silent", "camera_silent"},
+    "time_limit": {"not_held_at_end", "phase:Reach:timeout"},
 }
 #: Causes that say only "a stream went quiet".
-SILENT = {"stack_silent", "camera_silent", "policy_stale"}
+SILENT = {"sensors_silent", "camera_silent"}
+GRASP_LOST = "phase:Hold:progress"
 
 
 def tex(s):
@@ -38,8 +42,8 @@ def tex(s):
 def modes_table():
     """The spec's failure modes, each G(psi) with every AP replaced by its rule."""
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
-    rules = {ap: TRUE_WHEN.search(d).group(1).strip().rstrip(".")
-             for ap, d in spec["atomic_propositions"].items()}
+    rules = {ap: m.group(1).strip().rstrip(".")   # camera APs have no rule: not evaluated
+             for ap, d in spec["atomic_propositions"].items() if (m := TRUE_WHEN.search(d))}
 
     def expand(formula):
         inner = re.fullmatch(r"G\((.*)\)", formula).group(1)  # this spec is all G(psi)
@@ -52,6 +56,19 @@ def modes_table():
         psi = expand(m["formula"]).replace("&&", "and").replace("!", "not ")
         lines.append(f"\\texttt{{{tex(m['name'])}}} & \\raggedright\\texttt{{{tex(psi)}}} & "
                      f"{m['fault_category'].capitalize()} \\\\")
+    # Phase faults: the machine's invariant, timeout and progress checks (Sec. formal).
+    lines += [r"\midrule", r"Phase fault & Fires when & Category \\", r"\midrule"]
+    for p in spec["execution_phases"]:
+        name, steps = p["phase"], p["timing_bounds"]["max_steps"]
+        rows = [("invariant", f"not ({rules.get(p['invariant'], p['invariant'])}) at a tick",
+                 p["invariant_fault_category"]),
+                ("timeout", f"{steps} ticks in the phase", "TIMEOUT")]
+        if p["progress_condition"] != "True":
+            pc = rules.get(p["progress_condition"], p["progress_condition"])
+            rows.append(("progress", f"not ({pc}) for {p.get('progress_violation_limit', 3)} consecutive ticks", "PROGRESS"))
+        for kind, when, cat in rows:
+            lines.append(f"\\texttt{{phase:{name}:{kind}}} & \\raggedright\\texttt{{{tex(when)}}} & "
+                         f"{cat.capitalize()} \\\\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     (OUT / "e2_modes.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -91,7 +108,7 @@ def main():
     early = sum(s < full_min for s, _ in secs)
     silent = sum(r["cause"] in SILENT for r in rows)
     strict_prose = "; ".join(
-        f"\\texttt{{{tex(k)}}} $\\mapsto$ " + " or ".join(f"\\texttt{{{tex(c)}}}" for c in sorted(v))
+        f"\\texttt{{{tex(k)}}} $\\mapsto$ " + (" or ".join(f"\\texttt{{{tex(c)}}}" for c in sorted(v)) or "nothing")
         for k, v in STRICT.items())
     (OUT / "e2_strict.tex").write_text(strict_prose + "\n", encoding="utf-8")
     agree = sum(r["agrees"] == "True" for r in rows)
@@ -102,6 +119,26 @@ def main():
         d = [float(r["label_seconds"]) - float(r["t_detect"]) for r in rows
              if r["label_reason"] == reason and r["t_detect"] not in ("", "None")]
         lead[reason] = (statistics.median(d), min(d), max(d), len(d))
+    # Falls seen through the grasp going away, vs. only through the recording stopping.
+    falls = [r for r in rows if r["label_reason"] == "bottle_fallen"]
+    fall_grasp = [float(r["label_seconds"]) - float(r["t_detect"])
+                  for r in falls if r["cause"] == GRASP_LOST]
+    fall_silent = sum(r["cause"] in SILENT for r in falls)
+    assert len(fall_grasp) + fall_silent == len(falls), "a fall with another cause: say so"
+    tl = [r for r in rows if r["label_reason"] == "time_limit"]
+    tl_flagged = sum(r["verdict"] == "FAILURE" for r in tl)
+    tl_never = sum(r["cause"] in ("phase:Reach:timeout", "not_held_at_end") for r in tl)
+    tl_lost = sum(r["cause"] == GRASP_LOST for r in tl)
+    assert early + tl_flagged == caught, "baseline + flagged time limits != flagged: recheck"
+    # The Sonnet-generated spec over the same episodes, compared episode by episode.
+    son = {r["episode"]: r for r in csv.DictReader(open(SONNET, encoding="utf-8"))}
+    assert set(son) == {r["episode"] for r in rows}
+    son_caught = sum(r["verdict"] == "FAILURE" for r in son.values())
+    son_same_verdict = sum(son[r["episode"]]["verdict"] == r["verdict"] for r in rows)
+    both = [(r, son[r["episode"]]) for r in rows
+            if r["verdict"] == son[r["episode"]]["verdict"] == "FAILURE"]
+    dt = [float(s["t_detect"]) - float(h["t_detect"]) for h, s in both]
+    son_same_t = sum(abs(d) < 1e-6 for d in dt)
     macros = [
         f"\\newcommand{{\\nEpisodes}}{{{len(rows)}}}",
         f"\\newcommand{{\\nCaught}}{{{caught}}}",
@@ -116,11 +153,24 @@ def main():
         f"\\newcommand{{\\nSilent}}{{{silent}}}",
         f"\\newcommand{{\\leadStoppedCamera}}{{{cam_first}}}",
         f"\\newcommand{{\\nStopped}}{{{len(stopped)}}}",
-        f"\\newcommand{{\\leadFallenMin}}{{{lead['bottle_fallen'][1]:.1f}}}",
-        f"\\newcommand{{\\leadFallenMax}}{{{lead['bottle_fallen'][2]:.1f}}}",
+        f"\\newcommand{{\\nFalls}}{{{len(falls)}}}",
+        f"\\newcommand{{\\nFallGrasp}}{{{len(fall_grasp)}}}",
+        f"\\newcommand{{\\nFallSilent}}{{{fall_silent}}}",
+        f"\\newcommand{{\\leadGraspMin}}{{{min(fall_grasp):.1f}}}",
+        f"\\newcommand{{\\leadGraspMedian}}{{{statistics.median(fall_grasp):.1f}}}",
+        f"\\newcommand{{\\leadGraspMax}}{{{max(fall_grasp):.1f}}}",
+        f"\\newcommand{{\\nTimeLimit}}{{{len(tl)}}}",
+        f"\\newcommand{{\\nTimeFlagged}}{{{tl_flagged}}}",
+        f"\\newcommand{{\\nTimeNever}}{{{tl_never}}}",
+        f"\\newcommand{{\\nTimeLost}}{{{tl_lost}}}",
+        f"\\newcommand{{\\nSonCaught}}{{{son_caught}}}",
+        f"\\newcommand{{\\nSonSameVerdict}}{{{son_same_verdict}}}",
+        f"\\newcommand{{\\nSonBoth}}{{{len(both)}}}",
+        f"\\newcommand{{\\nSonSameT}}{{{son_same_t}}}",
+        f"\\newcommand{{\\sonDtMin}}{{{min(dt):.0f}}}",
+        f"\\newcommand{{\\sonDtMax}}{{{max(dt):+.0f}}}",
         f"\\newcommand{{\\lagStoppedMin}}{{{-lead['controller_stopped'][2]:.1f}}}",
         f"\\newcommand{{\\lagStoppedMax}}{{{-lead['controller_stopped'][1]:.1f}}}",
-        f"\\newcommand{{\\leadFallenMedian}}{{{lead['bottle_fallen'][0]:.1f}}}",
         f"\\newcommand{{\\leadStoppedMedian}}{{{-lead['controller_stopped'][0]:.1f}}}",
     ]
     (OUT / "e2_numbers.tex").write_text("\n".join(macros) + "\n", encoding="utf-8")
