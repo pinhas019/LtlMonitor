@@ -85,6 +85,7 @@ status stream, and the new schema is what will take them up.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import threading
@@ -597,7 +598,8 @@ class Source:
                 f"{raw.get('id', '<no id>')}: source has unknown key(s) "
                 f"{sorted(unknown)}; allowed: {sorted(SOURCE_KEYS)}")
         self.id = raw["id"]
-        self.topic = raw["topic"]
+        # None = an input SLOT the host binds (bind(), skill_monitor/interface/inputs.yaml)
+        self.topic = raw.get("topic")
         self.type = raw["type"]
         self.decode = raw.get("decode")
         self.qos = raw.get("qos", 10)
@@ -1252,8 +1254,50 @@ class SensorState:
 
 # ------------------------------------------------------------------- loading
 
-def load(name_or_path) -> AdapterSpec:
-    """Load a descriptor by adapter name ('real_g1'), file name, or path."""
+#: The QoS a binding may name: a history depth, or one of these profiles.
+QOS_NAMES = ("sensor_data", "action_status")
+
+
+def bind(raw: dict, bindings: dict) -> dict:
+    """A copy of descriptor `raw` with the host's inputs bound: {slot: {topic[, qos]}}.
+
+    The slots are the descriptor's source ids (skill_monitor/interface/inputs.yaml). The
+    host names its topics; this repo names none of a robot's. Strict, because a typo
+    here subscribes to nothing and the monitor reports defaults forever: an unknown
+    slot, a binding that is not {topic: "/..."[, qos]}, or an unknown qos raises.
+    A required slot left unbound is not caught here (the schema of an unbound
+    descriptor is still readable) -- see unbound_required()."""
+    if not isinstance(bindings, dict):
+        raise ValueError(f"inputs must be a mapping slot -> {{topic, qos}}, got {type(bindings).__name__}")
+    raw = copy.deepcopy(raw)
+    by_id = {src["id"]: src for src in raw.get("sources") or []}
+    unknown = sorted(set(bindings) - set(by_id))
+    if unknown:
+        raise ValueError(f"adapter {raw.get('name')!r}: unknown input slot(s) {unknown}; "
+                         f"its slots: {sorted(by_id)}")
+    for sid, b in bindings.items():
+        if (not isinstance(b, dict) or set(b) - {"topic", "qos"}
+                or not isinstance(b.get("topic"), str) or not b["topic"].startswith("/")):
+            raise ValueError(f"input {sid!r}: a binding is {{topic: /name[, qos: <depth> | "
+                             f"{' | '.join(QOS_NAMES)}]}}, got {b!r}")
+        qos = b.get("qos")
+        if qos is not None and not ((isinstance(qos, int) and not isinstance(qos, bool) and qos > 0)
+                                    or qos in QOS_NAMES):
+            raise ValueError(f"input {sid!r}: qos {qos!r} is not a depth > 0 or one of {QOS_NAMES}")
+        by_id[sid]["topic"] = b["topic"]
+        if qos is not None:
+            by_id[sid]["qos"] = qos
+    return raw
+
+
+def unbound_required(spec: "AdapterSpec") -> list:
+    """The required sources with no topic: the inputs a host still has to bind."""
+    return sorted(src.id for src in spec.sources if src.required and src.topic is None)
+
+
+def load(name_or_path, bindings: dict | None = None) -> AdapterSpec:
+    """Load a descriptor by adapter name ('real_g1'), file name, or path; with
+    `bindings`, its input slots bound to the host's topics (bind())."""
     adapters = skill_monitor.adapters_dir()
     path = Path(name_or_path)
     if not path.suffix:
@@ -1264,6 +1308,8 @@ def load(name_or_path) -> AdapterSpec:
         raise FileNotFoundError(
             f"no adapter descriptor {path.name!r} (have: {available()})")
     raw = json.loads(path.read_text(encoding="utf-8"))
+    if bindings is not None:
+        raw = bind(raw, bindings)
     return from_dict(raw, base_dir=path.parent)
 
 

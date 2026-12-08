@@ -1677,18 +1677,20 @@ def test_a_tick_concurrent_with_writers_does_not_tear_the_window():
 #: after. None of that raises at load, and none of it is visible in a running system
 #: except as a monitor that looks fine.
 SHIPPED_SOURCES = {
+    # Input SLOTS: no topic in this repo; the host binds them (host_config.py). An unbound
+    # slot (None) is what keeps a robot's topic names out of the monitor.
     "real_g1": {
-        "odom": ("/t265/odom/sample", "nav_msgs/msg/Odometry", None, 10, True),
-        "goal": ("/next_waypoint", "geometry_msgs/msg/PointStamped", None, 10, False),
-        "points": ("/depth_anything/points", "sensor_msgs/msg/PointCloud2",
+        "odom": (None, "nav_msgs/msg/Odometry", None, 10, True),
+        "goal": (None, "geometry_msgs/msg/PointStamped", None, 10, False),
+        "points": (None, "sensor_msgs/msg/PointCloud2",
                    "pointcloud_xyz", 10, True),
-        "status": ("/path_manager/status", "std_msgs/msg/String", "json", 10, True),
-        "vision": ("/vision/goal_similarity", "std_msgs/msg/Float32", None, 10, False),
+        "status": (None, "std_msgs/msg/String", "json", 10, True),
+        "vision": (None, "std_msgs/msg/Float32", None, 10, False),
         # Feeds no schema key at all -- declared so an operator can watch the colour
         # stream on /monitor/raw_echo. Untracked and not required on purpose: a camera
         # nobody happens to be watching must not lower the confidence that grades a
         # collision the depth cloud saw perfectly well.
-        "camera": ("/depth_anything/color_image", "sensor_msgs/msg/Image",
+        "camera": (None, "sensor_msgs/msg/Image",
                    None, 10, False),
     },
     "mujoco": {
@@ -2002,7 +2004,7 @@ def _planner_sourced_keys(spec) -> dict:
     """key -> the planner-status source ids that write it, for one loaded spec."""
     out: dict = {}
     for src in spec.sources:
-        if not _is_planner_self_report(src.topic, src.type):
+        if not _is_planner_self_report(src.topic or "/" + src.id, src.type):
             continue
         for step in src.steps:
             for key in step.keys:
@@ -2032,7 +2034,7 @@ def test_the_planner_independence_guard_is_not_vacuous():
     section is rewritten -- but until then a silently-inert guard is worse than none."""
     matched = {
         name: sorted(s.id for s in adapter_spec.load(name).sources
-                     if _is_planner_self_report(s.topic, s.type))
+                     if _is_planner_self_report(s.topic or "/" + s.id, s.type))
         for name in NAV_ADAPTERS
     }
     assert all(matched.values()), matched

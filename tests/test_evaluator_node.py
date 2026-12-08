@@ -33,7 +33,7 @@ from rclpy.qos import DurabilityPolicy                                     # noq
 from skill_monitor.backend.adapters.declarative import DeclarativeAdapter  # noqa: E402
 from skill_monitor.backend import evaluator_node                            # noqa: E402
 from skill_monitor.backend.evaluator_node import GenericClientNode         # noqa: E402
-from skill_monitor.core import api                                         # noqa: E402
+from skill_monitor.core import adapter_spec, api                            # noqa: E402
 
 LEGACY_ADAPTER = evaluator_node._LEGACY_ADAPTER
 
@@ -41,8 +41,12 @@ LEGACY_ADAPTER = evaluator_node._LEGACY_ADAPTER
 def a_node(descriptor="real_g1"):
     """The evaluator over a shipped descriptor. `api_url` is never called: the G1 spec
     is rule-based, so no atomic proposition is ever queued for a model."""
-    return GenericClientNode(DeclarativeAdapter(descriptor=descriptor),
-                             api_url="http://127.0.0.1:0/unused", model="none")
+    # A slot-only descriptor (real_g1) is bound the way a host binds it, to test topics.
+    slots = [x.id for x in adapter_spec.load(descriptor).sources if x.topic is None]
+    return GenericClientNode(
+        DeclarativeAdapter(descriptor=descriptor,
+                           bindings={sid: {"topic": f"/test/{sid}"} for sid in slots} or None),
+        api_url="http://127.0.0.1:0/unused", model="none")
 
 
 def published(node, topic):

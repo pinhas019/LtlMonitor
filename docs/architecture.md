@@ -114,7 +114,7 @@ over completely different topics:
 
 | adapter | topics |
 |---|---|
-| `real_g1` | `/t265/odom/sample`, `/next_waypoint`, `/depth_anything/points`, `/path_manager/status`, `/vision/goal_similarity` |
+| `real_g1` | input slots only (`odom`, `goal`, `points`, `status`, `vision`, `camera`): the host binds them to its topics, see [Integrating a host](../README.md#integrating-a-host) |
 | `mujoco` | `/odom`, `/goal_pose`, `/scan`, `/navigate_to_pose/_action/status`, `/vision/goal_similarity` |
 | `isaac_lab` | `/odom`, `/goal_pose`, `/g1/lidar/points`, `/navigate_to_pose/_action/status`, `/vision/goal_similarity` |
 

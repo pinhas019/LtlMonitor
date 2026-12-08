@@ -87,7 +87,7 @@ python3 -m skill_monitor.frontend.skill_center            # older Tk control pan
 python3 -m skill_monitor.frontend.skill_center --mock     # simulated monitor, no ROS
 python3 -m skill_monitor.frontend.skill_center --mock --mock-llm   # …and no LLM
 python3 -m skill_monitor.backend.monitor_node   --formulas-file skill_monitor/specs/formulas_g1.json --passive
-python3 -m skill_monitor.backend.evaluator_node --adapter real_g1
+python3 -m skill_monitor.backend.evaluator_node --host-config host.yaml   # see "Integrating a host"
 python3 -m skill_monitor.sim.episodes eval <dataset_dir> --out results.csv --traces traces/  # needs spot
 python3 -m skill_monitor.sim.viewer <dataset_dir> --results results.csv --traces traces/       # per-episode monitor, verdicts, topics, spec :8092
 python3 -m skill_monitor.sim.episodes play <ep_dir>                          # needs rclpy
@@ -101,6 +101,49 @@ package is copied):
 ```bash
 docker build -f deploy/Dockerfile.monitor   -t skill-monitor/monitor:dev   .
 docker build -f deploy/Dockerfile.evaluator -t skill-monitor/evaluator:dev .
+```
+
+## Integrating a host
+
+This repo is standalone and names no robot's topics. A host integrates a **release**
+(`VERSION`, tag `v<VERSION>`) through two YAML files:
+
+- **The contract, shipped here** (generated from the code, checked by
+  `tests/test_interface.py`; regenerate with `python3 -m skill_monitor.interface`):
+  - `skill_monitor/interface/inputs.yaml`: per adapter profile, the input **slots**:
+    message type, decode, QoS, required or optional, expected rate and max age, the
+    fields read (for a JSON status: the keys), and the keys each one provides.
+  - `skill_monitor/interface/outputs.yaml`: the `/monitor/*` topics, their direction,
+    QoS and payload (specified in `docs/api.md`), plus the commands a host may publish.
+- **The host config, written by the host** (`skill_monitor/host_config.py`):
+
+  ```yaml
+  interface: 1
+  adapter: real_g1
+  spec: formulas_g1.json
+  tick_hz: 1.0
+  inputs:
+    odom:   {topic: /my_robot/odom}
+    points: {topic: /my_robot/points, qos: sensor_data}
+    status: {topic: /my_robot/nav_status}
+  ```
+
+  `python3 -m skill_monitor.host_config check host.yaml` validates it. Unknown keys or
+  slots, a wrong `interface`, and required slots left unbound are errors.
+
+**One container** for hosts that run one container per component:
+`deploy/Dockerfile.robot` (clock + evaluator + monitor `--passive`, started by
+`deploy/robot_entry.sh`). Input: the host config at `MONITOR_CONFIG`. Outputs: the
+contract's topics, plus verdict records under `OUTPUT_DIR`. A config that does not
+validate stops the container before any node starts. It does not include the
+intervention supervisor: a zero Twist on `/cmd_vel` is not a stop where another node
+streams `/cmd_vel`.
+
+```bash
+docker build -f deploy/Dockerfile.robot -t skill-monitor/robot:1.0.0 .
+# or straight from a release: docker build -f deploy/Dockerfile.robot https://github.com/pinhas019/LtlMonitor.git#v1.0.0
+docker run --rm --network host -v "$PWD/host.yaml:/etc/skill_monitor/host.yaml:ro" \
+    -v "$PWD/data:/data" skill-monitor/robot:1.0.0
 ```
 
 ## History

@@ -104,6 +104,25 @@ Config: containers mount SIM_CONFIG (var/config = git archive of config a5ff6fa,
 
 ---
 
+# Monitor 1.0.0 — a standalone, versioned monitor with a YAML contract (2026-12-08, branch deploy/feat-thor-row)
+
+- **Standalone release.** `VERSION` 1.0.0 (tags `v<VERSION>`). Hosts pin a version and
+  integrate only through YAML: the contract `skill_monitor/interface/{inputs,outputs}.yaml`
+  (generated, `python3 -m skill_monitor.interface [--check]`) and their own host config
+  (`skill_monitor/host_config.py`: adapter, spec, tick_hz, slot -> topic bindings).
+- **`real_g1.json` holds input slots only**, with no robot topic names. Bindings are
+  strict: unknown or unbound required slots are errors (`adapter_spec.bind`,
+  `unbound_required`). QoS `sensor_data` is added for best-effort publishers. The sim
+  descriptors keep their own sim topics as defaults.
+- **One container:** `deploy/Dockerfile.robot` (+ `robot_install.sh`, `robot_entry.sh`):
+  clock + evaluator + passive monitor, input `MONITOR_CONFIG`. Built and smoke-tested with
+  `--network none`: a bad config exits 1, and a good one subscribes to the bound topics.
+- **PyYAML** is now a dependency (pyproject, test image).
+- **Next:** merge and tag v1.0.0. The robot side then pins it and supplies its host config.
+  Grasp is blocked until the robot publishes joint states, IMU and hand contacts.
+
+---
+
 # Session 6 — the monitor on a system it cannot see, and an RA-L draft (2026-11-30)
 
 **Rule from the operator (do not re-litigate):** the monitor gets a skill description,

@@ -589,8 +589,12 @@ def main():
     from rclpy.utilities import remove_ros_args
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--adapter", required=True, choices=adapter_choices(),
-                         help="Which environment's sensor topics to evaluate against.")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--adapter", choices=adapter_choices(),
+                       help="Which environment's sensor topics to evaluate against.")
+    which.add_argument("--host-config", metavar="YAML",
+                       help="The host's config (skill_monitor/interface/inputs.yaml): its "
+                            "adapter, and its topics bound to the adapter's input slots.")
     parser.add_argument("--api-url", "--ollama-url", dest="api_url",
                         default="http://192.168.140.101/developer-api/v1")
     parser.add_argument("--model", default="Gemma4")
@@ -605,8 +609,14 @@ def main():
                              "against the real G1's standing pelvis height.")
     args = parser.parse_args(args=remove_ros_args(args=sys.argv)[1:])
 
+    bindings = None
+    if args.host_config:
+        from skill_monitor import host_config
+        cfg = host_config.load(args.host_config)
+        args.adapter, bindings = cfg["adapter"], cfg["inputs"]
     adapter = _load_adapter(
         args.adapter,
+        bindings=bindings,
         stale_after=args.stale_after,
         upright_tilt_max=args.upright_tilt_max,
         upright_height_min=args.upright_height_min,
