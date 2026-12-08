@@ -45,12 +45,12 @@ exactly one step per tick, so in replay the verdict is a function of the sample 
 alone, whatever the replay speed. We replay offline \nEpisodes{} failed episodes of a
 simulated Unitree G1 grasping a bottle, recorded from a GR00T + whole-body-controller +
 residual-RL stack, and give the monitor raw sensor topics only: joint encoders, IMU,
-odometry, hand contact forces and the camera stream's liveness, with no simulator state and
-none of the stack's outputs. \sys{} flags \nCaught{} as failures, but two trivial rules
-(the episode ended early, or the hand presses on nothing at 25\,s) already flag
-\nBaseTwo{}: on this data the monitor's value is not detection but the cause and its time.
-For \nFallGrasp{} of the \nFalls{} bottle falls it reports the grasp going away, a median
-\leadGraspMedian\,s before the episode ends. All \nRejectsPassed{} episodes rejected by a
+odometry, hand contact forces and the camera stream's liveness, with no simulator ground
+truth and none of the stack's outputs. \sys{} flags \nCaught{} as failures, but the end of
+the recording plus the spec's own end-of-episode check (the hand presses on nothing at
+25\,s) already flag \nBaseTwo{}: on this data the monitor's value is not detection but
+the cause and its time. For \nFallLost{} of the \nFalls{} bottle falls it reports the
+grasp going away \leadLostMin--\leadLostMax\,s before the episode ends. All \nRejectsPassed{} episodes rejected by a
 human only for looking unrealistic on video pass the spec. With failed episodes only, no
 false-alarm rate is reported yet. \todo{one sentence on successes and precision once the 93 successful
 episodes are evaluated; one sentence on the real-robot deployment.}
@@ -67,17 +67,17 @@ automation, software architecture for robotic and automation.
 \IEEEPARstart{A}{} humanoid that picks up a bottle reports almost nothing about how the
 attempt is going. A learned policy emits joint targets, not a progress estimate, and
 whatever confidence it reports is produced by the same model whose failures it should
-reveal. Yet someone has to decide, while the attempt runs, whether the bottle was knocked
-over, whether the controller stopped, or whether the hand simply never closed. In
+reveal. Yet someone has to decide, while the attempt runs, whether the hand lost the
+bottle, whether the controller stopped, or whether the hand simply never closed. In
 integration work that person (the \emph{integrator}) often cannot read the policy's code.
 What they can usually do is subscribe to its topics.
 
 Runtime verification (RV) offers the right shape of answer: a formal property, a monitor
 synthesised from it, and a verdict computed over the observed trace~\cite{leucker2009brief,
 bauer2011ltl}. Robotic RV frameworks exist~\cite{huang2014rosrv,ferrando2020rosmonitoring},
-and observe topics, but a monitor is configured against one system's topics and message
-fields, with no layer that separates what is robot-specific from what is
-skill-specific. Learned-policy failure
+and observe topics, and some bind a property's variables to topics apart from the
+property itself, but the binding names message fields rather than deriving observations
+from them, and a source that falls silent is handled outside the property. Learned-policy failure
 detectors~\cite{agia2024sentinel,xu2025faildetect,gu2025safe} come from the other
 direction: they are general over tasks, but they need the policy's internals or rollouts
 to train or calibrate on, and they return a score or a broad failure category rather than
@@ -100,7 +100,7 @@ description. The engine between them is meant to stay the same across robots and
       silence is an observable, and named failure modes that report a cause and a detection
       time (Sec.~\ref{sec:formal}).
 \item An offline failure-detection evaluation on \nEpisodes{} recorded humanoid grasp
-      episodes over raw sensor topics only, with a trivial baseline, exact and lenient
+      episodes over raw sensor topics only, with two trivial baselines, exact and lenient
       cause agreement, and an analysis of the failures this spec does not catch
       (Sec.~\ref{sec:eval}).
       \todo{E1, other skills and embodiments with the engine unchanged, would be a further
@@ -386,8 +386,9 @@ formula $\mathbf{F}\,\mathit{grasped}$, the three failure modes and two phases o
 Table~\ref{tab:modes}, and $\tau^+ = \mathit{grasped}$ at the 25\,s horizon. Three things
 in the description have no rule: the bottle being knocked over, pushed away or lifted. A
 fall can show only through its effect on the hand, when the grasp goes away during
-\textsc{Hold}, and $\tau^+$ checks that the hand presses on something, not that it holds the
-bottle up. The adapter's keys already encode part of the description: \texttt{contact\_groups}
+\textsc{Hold}, and $\tau^+$ checks that any two contact groups press on something at the last
+tick, not which groups (the scheme does not say which group is which, so they are counted,
+not identified) and not that the bottle is up. The adapter's keys already encode part of the description: \texttt{contact\_groups}
 counts groups above the description's 0.3\,N. Because the description fixes a 25\,s horizon, the monitor keeps ticking to 25\,s
 even when the topics stop, and that is how a silent stack is caught.
 
@@ -408,8 +409,9 @@ lengths in m; one tick is 0.1\,s).}
 \noindent\textbf{Data.} 222 episodes (93 successful, 129 failed) recorded on 2026-11-10/11
 across two camera looks, two residual-RL scales and original and varied bottles by the
 \emph{harness}, the simulation script that runs, ends and labels each episode. Labels come
-from the harness's automatic test, which reads simulator state (contact groups above
-0.3\,N and the bottle's simulated lift, held in the final second), plus a human video review
+from the harness's automatic test, which reads simulator state (thumb and finger, or palm
+and two fingers, pressing above 0.3\,N, and the bottle's simulated lift, both in the final
+second), plus a human video review
 that rejected 7 automatically successful episodes as glitching. The monitor never sees the
 labels. Raw streams are currently available for the 129 failed episodes. \todo{evaluate the
 93 successes: false alarms and precision.}
@@ -424,20 +426,24 @@ free. Episode lengths split cleanly: every episode not labelled \texttt{time\_li
 harness ended the episode early'' flags \nEarly{}/\nEpisodes{} for any cut in between. The
 monitor flags all of these too, and \nTimeFlagged{} of the \nTimeLimit{} \texttt{time\_limit}
 episodes: \nTimeNever{} whose hand never grasped in 25\,s and \nTimeLost{} that lost the
-grasp during \textsc{Hold}. A second trivial rule, ``ended early, or the hand presses on
-nothing at 25\,s'', flags \nBaseTwo{}; the monitor flags \nBeyondBaseTwo{} more, an episode
-that lost its grasp and had it back by 25\,s. On this data, then, detection comes almost
+grasp during \textsc{Hold}. An ablation that keeps only the end of the recording and the
+spec's own $\tau^+$ (``ended early, or no grasp at 25\,s'') flags \nBaseTwo{}, all of them
+among the monitor's; the monitor flags \nBeyondBaseTwo{} more, an episode that lost its
+grasp and had it back by 25\,s. On this data, then, detection comes almost
 entirely from the end of the recording and the contact count at the horizon. The
 \nSilent{} episodes whose cause is a silent stream are the first rule plus the freshness
-window: each is flagged \lagSilentMin--\lagSilentMax\,s after the end of its recording.
+window: each is flagged \lagSilentMin--\lagSilentMax\,s after the end of its recording,
+under the 1\,s window because the camera's last frame precedes the last state record by
+up to a frame period.
 
 What the monitor adds beyond detection is a cause. Of the \nFalls{}
 \texttt{bottle\_fallen} episodes, \nFallGrasp{} are flagged by
-\texttt{phase:Hold:progress}, the grasp going away while the bottle should be held,
-\leadGraspMin--\leadGraspMax\,s (median \leadGraspMedian\,s) before the harness ends the
+\texttt{phase:Hold:progress}, the grasp going away while the bottle should be held. In
+\nFallLost{} of them the grasp stays lost, and the fault comes
+\leadLostMin--\leadLostMax\,s (median \leadLostMedian\,s) before the harness ends the
 episode. We do not read this lead as anticipation: it is the gap between the hand losing
 contact and whatever condition makes the harness end the episode, which we do not know.
-In \nFallRegrasp{} of them the grasp came back after the fault and the fall came more than
+In the other \nFallRegrasp{} the grasp came back after the fault and the fall came more than
 2\,s later: there the fault fired on an earlier slip, not on the fall, and in a live run it
 would have been an early alarm. The other \nFallSilent{} falls are flagged only because the
 recording stops: \nFallSilentReach{} ended in \textsc{Reach}, before any grasp, so the
@@ -456,7 +462,7 @@ fell on the same tick and the tie went to \texttt{sensors\_silent}: a tie-break,
 diagnosis. No cause can name a fall, because no rule sees the bottle. Under
 the \emph{lenient} map a symptom also counts (a fall seen as a lost grasp, a stopped
 controller seen as a silent camera, a time limit seen as a grasp lost before the end):
-\nAgree{}/\nEpisodes{}. Both maps were written after the label counts had been seen. Of
+\nAgree{}/\nEpisodes{}, which counts the \nFallRegrasp{} early slips as falls. Both maps were written after the label counts had been seen. Of
 the \nStopped{} \texttt{controller\_stopped} episodes, \leadStoppedCamera{} are reported
 as a silent camera. These recordings end when the controller
 stops, so all streams fall silent together and the one whose last stamp is oldest goes
@@ -493,11 +499,14 @@ and the adapter's keys) wrote a second spec. Its first reply was rejected by the
 check (a formula used \texttt{false} as a literal) and one repair round fixed it. It names
 its faults differently, so cause agreement is not computed for it, and it has no camera
 APs. Over the same \nEpisodes{} episodes it gives the same verdict on all
-\nSonSameVerdict{}, which on all-failed data close to two trivial rules says little. Of
-the \nSonBoth{} it flags, \nSonSameT{} are flagged at the same tick and the rest
-\sonDtMin{} to \sonDtMax\,s apart; in \nSonGraspPhase{} of those the generated spec's own
-\textsc{Grasp} phase, entered on a single contact group, fired first when that contact
-went away. This is one run of one model, on a description that already states its
+\nSonSameVerdict{}, which on all-failed data close to the ablation above says little. Of
+the \nSonBoth{} it flags, \nSonSameT{} are flagged at the same tick. It fires earlier in
+\nSonEarlier{} (by up to \sonEarlierMax\,s), each time through its own \textsc{Grasp} phase,
+entered on a single contact group, whose check fires when that contact goes away before
+two groups close. It fires later in \nSonLater{}: in \nSonLaterSlip{} by over 10\,s,
+where the hand-written spec flagged a slip that came back, and in the rest by at most
+\sonLaterRestMax\,s, where it waits for the last contact to go or sees the fall only
+through silence. This is one run of one model, on a description that already states its
 thresholds and an adapter whose keys already count contact groups, so it shows that
 generation is possible here, not that it is reliable.
 
@@ -520,9 +529,10 @@ pushes and lifts not at all, and $\tau^+$ is weaker than the description's succe
 condition. \nFallSilent{} of the \nFalls{} falls, and every stopped stack, are flagged
 because the recording ends, which is how these recordings were made rather than something
 the monitor saw. Camera frames carry a borrowed stamp, which decides which silence is
-reported first. The description, written from the dataset's documentation, uses the same
-contact threshold as the harness's success test, so $\tau^+$ is not independent of the
-labels. The five proprioceptive topics share one recording's stamps, so a single sensor
+reported first. The description, written from the dataset's documentation, uses the harness's
+contact threshold, though it counts groups where the harness identifies them, so $\tau^+$ is not independent of the
+labels. Contact forces and odometry are themselves simulated sensors here; whether the
+real G1's hands publish comparable contact forces is open. The five proprioceptive topics share one recording's stamps, so a single sensor
 going quiet is never tested. The case-study spec is temporally shallow (Sec.~\ref{sec:formal}), so this
 evaluation does not yet show what the automata add over per-tick rules. The monitor runs in
 shadow mode: it reports, it does not intervene. The spec's author had seen the label counts
@@ -535,9 +545,9 @@ the real robot is open.
 \section{Conclusion}
 A monitor that sees only a description, a sensor scheme and raw sensor topics flags
 \nCaught{} of \nEpisodes{} failed episodes of a learned humanoid grasping stack. Two
-trivial rules flag \nBaseTwo{} of them, so its value on this data is the cause and its
-time: for \nFallGrasp{} of \nFalls{} bottle falls, the grasp going away before the episode
-ends. Of its \nMissed{} misses, \nRejects{} are
+The end of the recording plus its own end-of-episode check flag \nBaseTwo{} of them, so
+its value on this data is the cause and its time: for \nFallLost{} of \nFalls{} bottle
+falls, the grasp going away before the episode ends. Of its \nMissed{} misses, \nRejects{} are
 episodes the description gives it no rule for and one is a labelling conflict. Naming a
 fall waits for the camera to observe the bottle; the false-alarm rate waits for the raw
 streams of the 93 successful episodes. \todo{close with real-robot result.}

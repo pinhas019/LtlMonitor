@@ -51,7 +51,7 @@ def modes_table():
         return re.sub(r"\b\w+\b", lambda m: f"({rules[m.group(0)]})"
                       if m.group(0) in rules else m.group(0), inner)
 
-    lines = [r"\begin{tabular}{@{}lp{0.52\columnwidth}l@{}}", r"\toprule",
+    lines = [r"\begin{tabular}{@{}lp{0.44\columnwidth}l@{}}", r"\toprule",
              r"Failure mode & $\psi$ (must hold at every tick) & Category \\", r"\midrule"]
     for m in spec["named_failure_modes"]:
         psi = expand(m["formula"]).replace("&&", "and").replace("!", "not ")
@@ -124,8 +124,10 @@ def main():
     ticks = {r["episode"]: r for r in csv.DictReader(open(TICKS, encoding="utf-8"))}
     assert set(ticks) == {r["episode"] for r in rows}
     # Second trivial rule: ended early, or the hand presses on nothing at 25 s.
-    base2 = sum(float(r["label_seconds"]) < full_min or
-                ticks[r["episode"]]["grasped_at_horizon"] == "False" for r in rows)
+    in_base2 = [r for r in rows if float(r["label_seconds"]) < full_min or
+                ticks[r["episode"]]["grasped_at_horizon"] == "False"]
+    base2 = len(in_base2)
+    assert all(r["verdict"] == "FAILURE" for r in in_base2), "ablation flags one the monitor misses"
     # Falls seen through the grasp going away, vs. only through the recording stopping.
     falls = [r for r in rows if r["label_reason"] == "bottle_fallen"]
     fall_grasp = [float(r["label_seconds"]) - float(r["t_detect"])
@@ -136,6 +138,8 @@ def main():
     regrasp = [float(r["label_seconds"]) - float(r["t_detect"]) for r in falls
                if r["cause"] == GRASP_LOST and ticks[r["episode"]]["regrasped_after_loss"] == "True"]
     assert all(x > 2.0 for x in regrasp), "a regrasp within 2 s of the fall: reword the text"
+    fall_lost = [x for r, x in zip([r for r in falls if r["cause"] == GRASP_LOST], fall_grasp)
+                 if ticks[r["episode"]]["regrasped_after_loss"] != "True"]
     silent_phase = [ticks[r["episode"]]["phase_at_end"] for r in falls if r["cause"] in SILENT]
     silent_held = sum(ticks[r["episode"]]["grasped_at_end"] == "True"
                       for r in falls if r["cause"] in SILENT and
@@ -156,8 +160,13 @@ def main():
     dt = [float(s["t_detect"]) - float(h["t_detect"]) for h, s in both]
     son_same_t = sum(abs(d) < 1e-6 for d in dt)
     # Where the two specs differ in time: the generated spec's own Grasp phase fired first.
-    son_grasp = sum(abs(float(s["t_detect"]) - float(h["t_detect"])) > 1e-6
-                    and s["cause"] == "phase:Grasp:progress" for h, s in both)
+    earlier = [(h, s) for h, s in both if float(s["t_detect"]) < float(h["t_detect"]) - 1e-6]
+    later = [(h, s) for h, s in both if float(s["t_detect"]) > float(h["t_detect"]) + 1e-6]
+    son_grasp = sum(s["cause"] == "phase:Grasp:progress" for _, s in earlier)
+    assert son_grasp == len(earlier), "the generated spec fired earlier for another reason"
+    later_slip = [h for h, _ in later if ticks[h["episode"]]["regrasped_after_loss"] == "True"]
+    later_rest = [float(s["t_detect"]) - float(h["t_detect"]) for h, s in later
+                  if ticks[h["episode"]]["regrasped_after_loss"] != "True"]
     macros = [
         f"\\newcommand{{\\nEpisodes}}{{{len(rows)}}}",
         f"\\newcommand{{\\nCaught}}{{{caught}}}",
@@ -188,7 +197,15 @@ def main():
         f"\\newcommand{{\\nSonSameT}}{{{son_same_t}}}",
         f"\\newcommand{{\\sonDtMin}}{{{min(dt):.0f}}}",
         f"\\newcommand{{\\sonDtMax}}{{{max(dt):+.0f}}}",
-        f"\\newcommand{{\\nSonGraspPhase}}{{{son_grasp}}}",
+        f"\\newcommand{{\\nSonEarlier}}{{{len(earlier)}}}",
+        f"\\newcommand{{\\nSonLater}}{{{len(later)}}}",
+        f"\\newcommand{{\\sonEarlierMax}}{{{-min(dt):.0f}}}",
+        f"\\newcommand{{\\nSonLaterSlip}}{{{len(later_slip)}}}",
+        f"\\newcommand{{\\sonLaterRestMax}}{{{max(later_rest):.1f}}}",
+        f"\\newcommand{{\\nFallLost}}{{{len(fall_lost)}}}",
+        f"\\newcommand{{\\leadLostMedian}}{{{statistics.median(fall_lost):.1f}}}",
+        f"\\newcommand{{\\leadLostMin}}{{{min(fall_lost):.1f}}}",
+        f"\\newcommand{{\\leadLostMax}}{{{max(fall_lost):.1f}}}",
         f"\\newcommand{{\\lagSilentMin}}{{{min(lag):.1f}}}",
         f"\\newcommand{{\\lagSilentMax}}{{{max(lag):.1f}}}",
         f"\\newcommand{{\\nStrictTies}}{{{ties}}}",
