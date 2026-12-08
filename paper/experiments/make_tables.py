@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 DATA = HERE / "data" / "g1_grasp_failed_129.csv"            # hand-written spec, raw topics
 SONNET = HERE / "data" / "g1_grasp_failed_129_sonnet.csv"   # Sonnet-generated spec
+TICKS = HERE / "data" / "g1_grasp_failed_129_ticks.csv"     # experiments/trace_stats.py
 OUT = HERE / "tables"
 SPEC = HERE.parent / "skill_monitor" / "specs" / "formulas_g1_bottle_grab.json"
 TRUE_WHEN = re.compile(r"True when (.+?)\.(?:\s|$)")  # mirrors spec_contract.rule_of
@@ -95,7 +96,7 @@ def main():
     caught = sum(r["verdict"] == "FAILURE" for r in rows)
     strict = sum(r["cause"] in STRICT.get(r["label_reason"], ()) for r in rows)
     # A stopped controller first reported as camera_silent: the camera went stale first
-    # (ties go to stack_silent, which the monitor steps first).
+    # (ties go to sensors_silent, which the monitor steps first).
     stopped = [r for r in rows if r["label_reason"] == "controller_stopped"]
     cam_first = sum(r["cause"] == "camera_silent" for r in stopped)
     # Trivial baseline: the harness ended the episode early. Durations split cleanly:
@@ -114,17 +115,32 @@ def main():
     agree = sum(r["agrees"] == "True" for r in rows)
     rej = [r for r in rows if r["manual_reject"]]
     rej_success = sum(r["verdict"] == "SUCCESS" for r in rej)
-    lead = {}
-    for reason in ("bottle_fallen", "controller_stopped", "time_limit"):
-        d = [float(r["label_seconds"]) - float(r["t_detect"]) for r in rows
-             if r["label_reason"] == reason and r["t_detect"] not in ("", "None")]
-        lead[reason] = (statistics.median(d), min(d), max(d), len(d))
+    # Exact agreements that are only a tie-break between two silent sources.
+    ties = sum(r["cause"] == "sensors_silent" and r["cause"] in STRICT.get(r["label_reason"], ())
+               and json.loads(r["faults"]).get("camera_silent") == float(r["t_detect"])
+               for r in rows)
+    # Silence is seen after the recording ends: lag over every silent cause.
+    lag = [float(r["t_detect"]) - float(r["label_seconds"]) for r in rows if r["cause"] in SILENT]
+    ticks = {r["episode"]: r for r in csv.DictReader(open(TICKS, encoding="utf-8"))}
+    assert set(ticks) == {r["episode"] for r in rows}
+    # Second trivial rule: ended early, or the hand presses on nothing at 25 s.
+    base2 = sum(float(r["label_seconds"]) < full_min or
+                ticks[r["episode"]]["grasped_at_horizon"] == "False" for r in rows)
     # Falls seen through the grasp going away, vs. only through the recording stopping.
     falls = [r for r in rows if r["label_reason"] == "bottle_fallen"]
     fall_grasp = [float(r["label_seconds"]) - float(r["t_detect"])
                   for r in falls if r["cause"] == GRASP_LOST]
     fall_silent = sum(r["cause"] in SILENT for r in falls)
     assert len(fall_grasp) + fall_silent == len(falls), "a fall with another cause: say so"
+    # Grasp lost, then back: the fault fired on an earlier slip, not on the fall.
+    regrasp = [float(r["label_seconds"]) - float(r["t_detect"]) for r in falls
+               if r["cause"] == GRASP_LOST and ticks[r["episode"]]["regrasped_after_loss"] == "True"]
+    assert all(x > 2.0 for x in regrasp), "a regrasp within 2 s of the fall: reword the text"
+    silent_phase = [ticks[r["episode"]]["phase_at_end"] for r in falls if r["cause"] in SILENT]
+    silent_held = sum(ticks[r["episode"]]["grasped_at_end"] == "True"
+                      for r in falls if r["cause"] in SILENT and
+                      ticks[r["episode"]]["phase_at_end"] == "Hold")
+    assert silent_held == silent_phase.count("Hold"), "a silent fall in Hold without a grasp"
     tl = [r for r in rows if r["label_reason"] == "time_limit"]
     tl_flagged = sum(r["verdict"] == "FAILURE" for r in tl)
     tl_never = sum(r["cause"] in ("phase:Reach:timeout", "not_held_at_end") for r in tl)
@@ -139,6 +155,9 @@ def main():
             if r["verdict"] == son[r["episode"]]["verdict"] == "FAILURE"]
     dt = [float(s["t_detect"]) - float(h["t_detect"]) for h, s in both]
     son_same_t = sum(abs(d) < 1e-6 for d in dt)
+    # Where the two specs differ in time: the generated spec's own Grasp phase fired first.
+    son_grasp = sum(abs(float(s["t_detect"]) - float(h["t_detect"])) > 1e-6
+                    and s["cause"] == "phase:Grasp:progress" for h, s in both)
     macros = [
         f"\\newcommand{{\\nEpisodes}}{{{len(rows)}}}",
         f"\\newcommand{{\\nCaught}}{{{caught}}}",
@@ -169,9 +188,15 @@ def main():
         f"\\newcommand{{\\nSonSameT}}{{{son_same_t}}}",
         f"\\newcommand{{\\sonDtMin}}{{{min(dt):.0f}}}",
         f"\\newcommand{{\\sonDtMax}}{{{max(dt):+.0f}}}",
-        f"\\newcommand{{\\lagStoppedMin}}{{{-lead['controller_stopped'][2]:.1f}}}",
-        f"\\newcommand{{\\lagStoppedMax}}{{{-lead['controller_stopped'][1]:.1f}}}",
-        f"\\newcommand{{\\leadStoppedMedian}}{{{-lead['controller_stopped'][0]:.1f}}}",
+        f"\\newcommand{{\\nSonGraspPhase}}{{{son_grasp}}}",
+        f"\\newcommand{{\\lagSilentMin}}{{{min(lag):.1f}}}",
+        f"\\newcommand{{\\lagSilentMax}}{{{max(lag):.1f}}}",
+        f"\\newcommand{{\\nStrictTies}}{{{ties}}}",
+        f"\\newcommand{{\\nBaseTwo}}{{{base2}}}",
+        f"\\newcommand{{\\nBeyondBaseTwo}}{{{caught - base2}}}",
+        f"\\newcommand{{\\nFallRegrasp}}{{{len(regrasp)}}}",
+        f"\\newcommand{{\\nFallSilentReach}}{{{silent_phase.count('Reach')}}}",
+        f"\\newcommand{{\\nFallSilentHold}}{{{silent_phase.count('Hold')}}}",
     ]
     (OUT / "e2_numbers.tex").write_text("\n".join(macros) + "\n", encoding="utf-8")
     print("\n".join(macros))

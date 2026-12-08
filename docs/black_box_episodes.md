@@ -343,7 +343,7 @@ regenerated into `paper/data/` by the same command.
   real Spot automata, fed the episode's messages in arrival order, in one process.
 - **It is not** a run through ROS. Nothing is published, and the evaluator and monitor
   nodes are not involved.
-  - Execution phases are not evaluated; only formulas and failure modes are.
+  - Execution phases are evaluated by the same phase machine as live (`core/phase_machine.py`).
   - JPEG bytes are never read: the camera counts only as a stream that is alive or not.
   - `play` (publish an episode on the topics) is written but has not been run.
 - **Live freshness:** the live evaluator now writes the same `<source>_fresh` keys
