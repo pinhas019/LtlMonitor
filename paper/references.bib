@@ -59,17 +59,6 @@
   doi       = {10.1109/RoSE52553.2021.00013}
 }
 
-@article{meyer1992dbc,
-  author  = {Meyer, Bertrand},
-  title   = {Applying ``Design by Contract''},
-  journal = {Computer},
-  volume  = {25},
-  number  = {10},
-  pages   = {40--51},
-  year    = {1992},
-  doi       = {10.1109/2.161279}
-}
-
 % ---------------------------------------------------------------------------
 % Added for this paper. Verified 2026-11-30 against Crossref (DOI entries) or
 % the publisher/arXiv page (PMLR, NeurIPS, RSS, arXiv entries). Do not cite
@@ -258,7 +247,7 @@
   volume  = {51},
   number  = {1},
   pages   = {1--24},
-  year    = {2018},
+  year    = {2019},
   doi     = {10.1145/3146389}
 }
 
@@ -308,15 +297,16 @@
   title     = {Can We Detect Failures Without Failure Data? {U}ncertainty-Aware Runtime Failure Detection for Imitation Learning Policies},
   booktitle = {Robotics: Science and Systems (RSS)},
   year      = {2025},
-  note      = {arXiv:2503.08558}
+  doi       = {10.15607/RSS.2025.XXI.073}
 }
 
 @inproceedings{gu2025safe,
   author    = {Gu, Qiao and Ju, Yuanliang and Sun, Shengxiang and Gilitschenski, Igor and Nishimura, Haruki and Itkina, Masha and Shkurti, Florian},
   title     = {{SAFE}: Multitask Failure Detection for Vision-Language-Action Models},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  pages     = {44801--44836},
   year      = {2025},
-  note      = {arXiv:2506.09937}
+  doi       = {10.52202/085713-1337}
 }
 
 @misc{nvidia2025gr00t,
@@ -345,6 +335,14 @@
 % each variable to a ROS topic and type). Updated the same day from Crossref/arXiv:
 % DoReMi (IROS 2024, DOI), SONIC (Science Robotics 2026, DOI), full author lists of
 % FAIL-Detect (arXiv:2503.08558), GR00T N1 (arXiv:2503.14734) and SONIC.
+% Bib pass 2 (2026-12-08): every DOI entry in this file compared by script with
+% Crossref (title, print year, volume, issue, pages, author family names); fixed
+% khalastchi2018fdd year to the print year 2019 (online 2018, as for Luckcuck) and
+% FINO-Net's third author to Crossref's family name "Cihan Ak". Added the Crossref
+% DOIs of FAIL-Detect (RSS 2025) and SAFE (NeurIPS 2025, pages). Non-DOI entries
+% checked on their venue pages: zhou2025cam (CVF open access, pp. 6919-6929),
+% liu2023reflect (PMLR 229:3468-3484), agia2024sentinel (PMLR 270:689-723).
+% Removed meyer1992dbc (never cited).
 % ---------------------------------------------------------------------------
 
 @inproceedings{degiacomo2013ltlf,
@@ -440,7 +438,7 @@
 }
 
 @inproceedings{inceoglu2021finonet,
-  author    = {Inceoglu, Arda and Aksoy, Eren Erdal and Ak, Abdullah Cihan and Sariel, Sanem},
+  author    = {Inceoglu, Arda and Aksoy, Eren Erdal and Cihan Ak, Abdullah and Sariel, Sanem},
   title     = {{FINO-Net}: A Deep Multimodal Sensor Fusion Framework for Manipulation Failure Detection},
   booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
   pages     = {6841--6847},

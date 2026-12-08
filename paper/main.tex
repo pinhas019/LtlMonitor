@@ -120,32 +120,36 @@ R2U2~\cite{reinbacher2014r2u2} target avionics with real-time guarantees. For RO
 ROSRV~\cite{huang2014rosrv} interposes on the message bus, and
 ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2} already separates
 the oracle from the ROS instrumentation, which is configured per topic. NASA's
-Ogma~\cite{perez2022ogma} generates Copilot monitors, and its ROS~2
-back end~\cite{nasa2026ogma} takes the property together with a variable database that
-maps each variable to a topic and a type. Keeping the property apart from its binding to
-a robot is therefore not new, and \sys{} shares this topic-level, black-box view. What it
-adds is narrower: an adapter that derives keys (folds per tick, tilt from a quaternion,
-counts above a threshold) rather than only naming topic fields, owned per robot while the
-spec is owned per skill, with a contract checked on load (a rule may only use keys the
-adapter declares); a clocked semantics in which staleness is an AP like any other, so
+Ogma~\cite{perez2022ogma} turns structured natural-language requirements (written in FRET)
+into Copilot monitors, and its ROS~2 back end, described as preliminary~\cite{nasa2026ogma},
+generates an application whose subscriptions come from a variable database that maps each
+monitored variable to a topic and a type; a variable missing from the database is skipped
+without a warning. Keeping the property apart from its binding to topics is therefore not
+new, and \sys{} shares this topic-level, black-box view. What it adds is narrower: an
+adapter that derives keys (folds per tick, tilt from a quaternion, counts above a
+threshold) rather than only naming topic fields, owned per robot while the spec is owned
+per skill, with a contract checked on load (a rule that uses a key the adapter does not
+declare is rejected); a clocked semantics in which staleness is an AP like any other, so
 that a stack that stops publishing is a verdict of the same property rather than an
 absence of events (periodic stream monitors such as RTLola can express the same, and a
 rate watchdog detects silence too, but outside the property); and verdicts phrased as
-named failure modes with a detection time. The episode verdict is decided on a finite
-trace up to a fixed horizon, the setting of LTL on finite traces~\cite{degiacomo2013ltlf};
-\cite{bauer2010comparing} compares the finite-trace semantics used in monitoring.
+named failure modes with a detection time. Although the episode verdict is decided on a
+finite trace, we keep infinite-trace automata plus a terminal predicate rather than LTL on
+finite traces~\cite{degiacomo2013ltlf}, because the same monitor runs live without knowing
+when an episode ends (Sec.~\ref{sec:formal}); \cite{bauer2010comparing} compares the
+finite-prefix semantics used in monitoring.
 
 \noindent\textbf{Signal temporal logic.} STL~\cite{maler2004stl} monitors real-valued
 signals directly, and its robustness semantics~\cite{fainekos2009robustness} gives a margin
 rather than a Boolean; RTAMT~\cite{yamaguchi2024rtamt} provides online STL monitors with a
-ROS integration. Our APs are thresholds over real values, and the failure modes of
-Table~\ref{tab:modes} are invariants over them, so each is expressible in STL and an STL
-monitor sampled at the same ticks would raise the same verdicts; the phase faults also
-depend on the phase machine's state, which no single formula here carries. A robustness
-margin would say how close an episode came to a threshold, which our Boolean verdict does
-not. The contribution is not the logic
-but the adapter/spec split and the clocked observation model, which an STL back end could
-equally use.
+ROS integration. Our APs are thresholds over real values, so each failure mode of
+Table~\ref{tab:modes} is an STL invariant that an STL monitor sampled at the same ticks
+would decide identically, and the phase checks (a step bound, $L$ consecutive ticks) are
+bounded-time properties that timed logics express directly (STL, or TLTL
+in~\cite{bauer2011ltl}); we write them as a phase machine for the operator's sake. A
+robustness margin would also say how close an episode came to a threshold, which our
+Boolean verdict does not. The contribution is not the logic but the adapter/spec split and
+the clocked observation model, which an STL back end could equally use.
 
 \noindent\textbf{Skills and self-adaptation.} Skill platforms such as
 SkiROS2~\cite{mayr2023skiros2} attach pre- and postconditions to skills in the
@@ -162,19 +166,18 @@ systems~\cite{khalastchi2018fdd} are mature fields. Unlike a detector that flags
 component deviating from its nominal behaviour, \sys{} models the task: its rules describe the
 \emph{skill's} observable outcome, written from a description, so it detects a failed
 grasp even when every component behaves nominally, and says nothing about a component
-fault that leaves the grasp intact. Spec-free multimodal detectors learn nominal execution
-from recorded sensor data instead, e.g.\ an LSTM variational autoencoder whose
-reconstruction score flags anomalous feeding executions~\cite{park2018lstmvae}, or
-FINO-Net, which fuses RGB, depth and audio to detect and classify manipulation
-failures~\cite{inceoglu2021finonet}. They need no policy internals, but need recorded
-executions to train on, and name a cause only when it is among the classes they learned.
+fault that leaves the grasp intact. Spec-free multimodal detectors learn from recorded
+executions instead: an LSTM variational autoencoder scores feeding executions as anomalous
+by reconstruction~\cite{park2018lstmvae}, and FINO-Net, trained on a labelled failure
+dataset, fuses RGB, depth and audio to detect and classify manipulation
+failures~\cite{inceoglu2021finonet}. They need no policy internals but need recorded
+executions, and FINO-Net names a cause only among the classes it was trained on.
 
 \noindent\textbf{Specifications and monitors from language.} Language models now translate
-natural language into temporal logic: nl2spec~\cite{cosler2023nl2spec} resolves ambiguity
-interactively, NL2LTL~\cite{fuggitti2023nl2ltl} is a translation package over LTL patterns,
-NL2TL~\cite{chen2023nl2tl} translates lifted formulas whose APs are grounded separately, and
-Lang2LTL~\cite{liu2023lang2ltl} grounds navigation commands to LTL; FRET and Ogma go from
-structured natural-language requirements to runtime monitors~\cite{perez2022ogma}. Closer
+natural language into temporal
+logic~\cite{cosler2023nl2spec,fuggitti2023nl2ltl,chen2023nl2tl,liu2023lang2ltl}; NL2TL
+translates lifted formulas whose APs are grounded separately~\cite{chen2023nl2tl}, and
+Lang2LTL grounds navigation commands~\cite{liu2023lang2ltl}. Closer
 to robot execution, the safety chip of~\cite{yang2024safetychip} encodes natural-language
 constraints as LTL and prunes an LLM agent's unsafe actions; DoReMi~\cite{guo2023doremi}
 has a language model emit constraints for each planned step and a vision-language model
