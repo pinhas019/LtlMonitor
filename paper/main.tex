@@ -80,8 +80,8 @@ property itself, but the binding names message fields rather than deriving obser
 from them, and a source that falls silent is handled outside the property. Learned-policy failure
 detectors~\cite{agia2024sentinel,xu2025faildetect,gu2025safe} come from the other
 direction: they are general over tasks, but they need the policy's internals or rollouts
-to train or calibrate on, and they return a score or a broad failure category rather than
-a task-specific cause.
+to train or calibrate on, and they return a score, a broad failure category or a
+free-form explanation rather than a cause named by a specification.
 
 We argue the two can meet if the monitor is \emph{split at the right seam}. Everything
 about the robot (which topics exist, which field means what, at what rate) belongs in a
