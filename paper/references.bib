@@ -109,11 +109,13 @@
   doi     = {10.1093/logcom/exn075}
 }
 
-@misc{guo2023doremi,
-  author       = {Guo, Yanjiang and Wang, Yen-Jen and Zha, Lihan and others},
-  title        = {{DoReMi}: Grounding Language Model by Detecting and Recovering from Plan-Execution Misalignment},
-  howpublished = {arXiv:2307.00329},
-  year         = {2023}
+@inproceedings{guo2023doremi,
+  author    = {Guo, Yanjiang and Wang, Yen-Jen and Zha, Lihan and Chen, Jianyu},
+  title     = {{DoReMi}: Grounding Language Model by Detecting and Recovering from Plan-Execution Misalignment},
+  booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
+  pages     = {12124--12131},
+  year      = {2024},
+  doi       = {10.1109/IROS58592.2024.10802284}
 }
 
 @inproceedings{zhou2025cam,
@@ -302,7 +304,7 @@
 }
 
 @inproceedings{xu2025faildetect,
-  author    = {Xu, Chen and others},
+  author    = {Xu, Chen and Nguyen, Tony Khuong and Dixon, Emma and Rodriguez, Christopher and Miller, Patrick and Lee, Robert and Shah, Paarth and Ambrus, Rares and Nishimura, Haruki and Itkina, Masha},
   title     = {Can We Detect Failures Without Failure Data? {U}ncertainty-Aware Runtime Failure Detection for Imitation Learning Policies},
   booktitle = {Robotics: Science and Systems (RSS)},
   year      = {2025},
@@ -318,15 +320,130 @@
 }
 
 @misc{nvidia2025gr00t,
-  author       = {{NVIDIA} and Bjorck, Johan and others},
+  author       = {{NVIDIA} and Bjorck, Johan and Casta{\~n}eda, Fernando and Cherniadev, Nikita and Da, Xingye and Ding, Runyu and Fan, Linxi and Fang, Yu and Fox, Dieter and Hu, Fengyuan and Huang, Spencer and Jang, Joel and Jiang, Zhenyu and Kautz, Jan and Kundalia, Kaushil and Lao, Lawrence and Li, Zhiqi and Lin, Zongyu and Lin, Kevin and Liu, Guilin and Llontop, Edith and Magne, Loic and Mandlekar, Ajay and Narayan, Avnish and Nasiriany, Soroush and Reed, Scott and Tan, You Liang and Wang, Guanzhi and Wang, Zu and Wang, Jing and Wang, Qi and Xiang, Jiannan and Xie, Yuqi and Xu, Yinzhen and Xu, Zhenjia and Ye, Seonghyeon and Yu, Zhiding and Zhang, Ao and Zhang, Hao and Zhao, Yizhou and Zheng, Ruijie and Zhu, Yuke},
   title        = {{GR00T N1}: An Open Foundation Model for Generalist Humanoid Robots},
   howpublished = {arXiv:2503.14734},
   year         = {2025}
 }
 
-@misc{luo2025sonic,
-  author       = {Luo, Zhengyi and others},
-  title        = {{SONIC}: Supersizing Motion Tracking for Natural Humanoid Whole-Body Control},
-  howpublished = {arXiv:2511.07820},
-  year         = {2025}
+@article{luo2025sonic,
+  author  = {Luo, Zhengyi and Yuan, Ye and Wang, Tingwu and Li, Chenran and Casta{\~n}eda, Fernando and Chen, Sirui and Cao, Zi-Ang and Li, Jiefeng and Minor, David and Ben, Qingwei and Park, Jinhyung and Sami, David and Wang, Zi and Da, Xingye and Ding, Runyu and Hogg, Cyrus and Song, Lina and Lim, Edy and Jeong, Eugene and He, Tairan and Xue, Haoru and Xiao, Wenli and Yuen, Simon and Kautz, Jan and Chang, Yan and Iqbal, Umar and Fan, Linxi and Zhu, Yuke},
+  title   = {{SONIC}: Supersizing Motion Tracking for Natural Humanoid Whole-Body Control},
+  journal = {Science Robotics},
+  volume  = {11},
+  number  = {117},
+  pages   = {eaed4592},
+  year    = {2026},
+  doi     = {10.1126/scirobotics.aed4592}
+}
+
+% ---------------------------------------------------------------------------
+% Added in the bib review loop, 2026-12-08. Each checked against: Crossref by DOI
+% (DOI entries), the IJCAI proceedings page (degiacomo2013ltlf), the PMLR v229 index
+% (liu2023lang2ltl), OpenReview ICLR 2025 + arXiv:2410.00371 (duan2025aha), and the
+% nasa/ogma README via the GitHub API (nasa2026ogma, release v1.17.0 of 2026-11-22: ROS 2 back end, --variable-db maps
+% each variable to a ROS topic and type). Updated the same day from Crossref/arXiv:
+% DoReMi (IROS 2024, DOI), SONIC (Science Robotics 2026, DOI), full author lists of
+% FAIL-Detect (arXiv:2503.08558), GR00T N1 (arXiv:2503.14734) and SONIC.
+% ---------------------------------------------------------------------------
+
+@inproceedings{degiacomo2013ltlf,
+  author    = {De Giacomo, Giuseppe and Vardi, Moshe Y.},
+  title     = {Linear Temporal Logic and Linear Dynamic Logic on Finite Traces},
+  booktitle = {International Joint Conference on Artificial Intelligence (IJCAI)},
+  pages     = {854--859},
+  year      = {2013}
+}
+
+@inproceedings{perez2022ogma,
+  author    = {Perez, Ivan and Mavridou, Anastasia and Pressburger, Tom and Goodloe, Alwyn and Giannakopoulou, Dimitra},
+  title     = {Automated Translation of Natural Language Requirements to Runtime Monitors},
+  booktitle = {Tools and Algorithms for the Construction and Analysis of Systems (TACAS)},
+  series    = {LNCS},
+  pages     = {387--395},
+  year      = {2022},
+  doi       = {10.1007/978-3-030-99524-9_21}
+}
+
+@misc{nasa2026ogma,
+  author       = {{NASA}},
+  title        = {Ogma: Monitor generation for {NASA} {cFS}, {ROS}~2 and {F'}},
+  howpublished = {\url{https://github.com/nasa/ogma}, README section ``ROS Application Generation'', release v1.17.0, accessed 2026-12-08},
+  year         = {2026}
+}
+
+@inproceedings{cosler2023nl2spec,
+  author    = {Cosler, Matthias and Hahn, Christopher and Mendoza, Daniel and Schmitt, Frederik and Trippel, Caroline},
+  title     = {nl2spec: Interactively Translating Unstructured Natural Language to Temporal Logics with Large Language Models},
+  booktitle = {Computer Aided Verification (CAV)},
+  series    = {LNCS},
+  pages     = {383--396},
+  year      = {2023},
+  doi       = {10.1007/978-3-031-37703-7_18}
+}
+
+@inproceedings{fuggitti2023nl2ltl,
+  author    = {Fuggitti, Francesco and Chakraborti, Tathagata},
+  title     = {{NL2LTL} -- a {Python} Package for Converting Natural Language ({NL}) Instructions to Linear Temporal Logic ({LTL}) Formulas},
+  booktitle = {AAAI Conference on Artificial Intelligence},
+  volume    = {37},
+  pages     = {16428--16430},
+  year      = {2023},
+  doi       = {10.1609/aaai.v37i13.27068}
+}
+
+@inproceedings{chen2023nl2tl,
+  author    = {Chen, Yongchao and Gandhi, Rujul and Zhang, Yang and Fan, Chuchu},
+  title     = {{NL2TL}: Transforming Natural Languages to Temporal Logics using Large Language Models},
+  booktitle = {Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages     = {15880--15903},
+  year      = {2023},
+  doi       = {10.18653/v1/2023.emnlp-main.985}
+}
+
+@inproceedings{liu2023lang2ltl,
+  author    = {Liu, Jason Xinyu and Yang, Ziyi and Idrees, Ifrah and Liang, Sam and Schornstein, Benjamin and Tellex, Stefanie and Shah, Ankit},
+  title     = {Grounding Complex Natural Language Commands for Temporal Tasks in Unseen Environments},
+  booktitle = {Conference on Robot Learning (CoRL)},
+  series    = {PMLR},
+  volume    = {229},
+  pages     = {1084--1110},
+  year      = {2023}
+}
+
+@inproceedings{yang2024safetychip,
+  author    = {Yang, Ziyi and Raman, Shreyas S. and Shah, Ankit and Tellex, Stefanie},
+  title     = {Plug in the Safety Chip: Enforcing Constraints for {LLM}-driven Robot Agents},
+  booktitle = {IEEE International Conference on Robotics and Automation (ICRA)},
+  pages     = {14435--14442},
+  year      = {2024},
+  doi       = {10.1109/ICRA57147.2024.10611447}
+}
+
+@inproceedings{duan2025aha,
+  author    = {Duan, Jiafei and Pumacay, Wilbert and Kumar, Nishanth and Wang, Yi Ru and Tian, Shulin and Yuan, Wentao and Krishna, Ranjay and Fox, Dieter and Mandlekar, Ajay and Guo, Yijie},
+  title     = {{AHA}: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2025},
+  note      = {arXiv:2410.00371}
+}
+
+@article{park2018lstmvae,
+  author  = {Park, Daehyung and Hoshi, Yuuna and Kemp, Charles C.},
+  title   = {A Multimodal Anomaly Detector for Robot-Assisted Feeding Using an {LSTM}-Based Variational Autoencoder},
+  journal = {IEEE Robotics and Automation Letters},
+  volume  = {3},
+  number  = {3},
+  pages   = {1544--1551},
+  year    = {2018},
+  doi     = {10.1109/LRA.2018.2801475}
+}
+
+@inproceedings{inceoglu2021finonet,
+  author    = {Inceoglu, Arda and Aksoy, Eren Erdal and Ak, Abdullah Cihan and Sariel, Sanem},
+  title     = {{FINO-Net}: A Deep Multimodal Sensor Fusion Framework for Manipulation Failure Detection},
+  booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
+  pages     = {6841--6847},
+  year      = {2021},
+  doi       = {10.1109/IROS51168.2021.9636455}
 }
