@@ -41,15 +41,22 @@ docker compose up sim policy loco monitor                              # just ru
 Then drive it like the control node would: UDP `struct.pack("<3f", vx, vy, wz)` to
 `127.0.0.1:18891`.
 
-- **Monitor image.** `skill-monitor/robot:dev` is built from skillMonitor
-  `deploy/feat-thor-row` (f847b02, VERSION 1.0.0); override it with `MONITOR_IMAGE`.
+- **Monitor image.** `skill-monitor/robot:dev` is not built by this branch: its
+  Dockerfile is on `deploy/feat-thor-row` (VERSION 1.0.0). The local image used here
+  carries no revision label; f847b02, that branch's head, is inferred. Build it with:
+  `git archive deploy/feat-thor-row | docker build -f deploy/Dockerfile.robot -t skill-monitor/robot:dev -`
+  (run it in the skillMonitor repo; this recipe was not run here, so the image under test was not overwritten).
+  Override the image with `MONITOR_IMAGE`.
 - **awesome-humanoid checkout.** Comes from `AWESOME_HUMANOID` (default `~/awesome-humanoid`).
+  It is mounted only into `loco`, the robot side. The monitor container gets topics
+  only, never the system's code (RESUME.md, session 6 rule).
 - **One user and one private IPC namespace for every container.** Containers run as
   `SIM_UID`:`SIM_GID` (default 1000:1000) and share the `sim` container's IPC namespace.
   Fast DDS shared memory does not cross users: a root container discovers the others'
   topics but never receives their data. The namespace is private rather than
-  `ipc: host` because killed participants left segments in the host's `/dev/shm`, and a
-  later run hung on them. As a result, a ROS tool on the host sees the topics but gets
+  `ipc: host` because, with `ipc: host`, 1 run in 3 hung with no output, with stale
+  `fastrtps` segments from killed participants in the host's `/dev/shm`. The suspected
+  cause is those segments; it is not proven. As a result, a ROS tool on the host sees the topics but gets
   no data. Inspect from inside instead:
   `docker compose run --rm --no-deps harness bash -c 'source /opt/ros/humble/setup.bash; ros2 topic echo /odom'`.
 - **Monitor records.** They go to `var/monitor/`, which ships with a `.gitkeep` so that
@@ -64,12 +71,26 @@ Then drive it like the control node would: UDP `struct.pack("<3f", vx, vy, wz)` 
    `fell_over` must leave ACCEPTED, and the intervention must become something other
    than CONTINUE.
 
-Results on the dev PC (2026-12-09), 3/3 PASS:
-- **Walk.** 2.32, 2.22 and 2.41 m in the three runs.
+The harness also asserts, in step 1, that the depth cloud has no point within 0.5 m of
+the lens (the robot is hidden), that the floor is about 1.9 m at the centre, and that
+upper rows are farther than lower ones (the image is not flipped). Before the push it
+asserts the pelvis is more than 1 m from the wall, so a fall is the push's.
+
+Results on the dev PC (2026-12-09):
+- **Repeated runs.** 10/10 PASS on the final stack. Earlier soaks found three flakes,
+  each fixed and described below:
+  - the monitor started on a fallen robot (health gate);
+  - the harness read `/odom` before its first message;
+  - a 2.8 m walk ended within 1 m of the old wall at x 4 m (now at x 6 m).
+- **Cloud.** Nearest point 1.30–1.33 m, centre 1.73–1.85 m, upper rows about 2.6 m against lower about 1.4 m.
+- **Walk.** 2.09–2.32 m in the final soak, 1.81–2.83 m over all soaks. The pelvis is at x ≤ 2.62 at the push; the wall face is at 5.95.
 - **Push.** `fell_over` VIOLATED, verdict VIOLATED, intervention ABORT.
 - **Build check.** `check_walk.py` stands 10 s and walks 2.20 m in 5 s.
-- **Standing drift.** Under ROS control, standing drifts about 0.07 m/s at zero command.
-  The policy reads state over DDS, one tick late.
+- **Standing drift.** Under ROS control the robot drifts about 0.07 m/s at zero
+  command, against about 0.04 m/s stepping MuJoCo directly. Suspected cause: the policy
+  reads state over DDS on a wall-clock timer. Not measured.
+- **Not ported.** The halt-on-stream-stop check (the robot stops when the UDP stream
+  stops) from the earlier host harness.
 
 ## Gotchas that shaped the stack
 
@@ -80,9 +101,11 @@ Results on the dev PC (2026-12-09), 3/3 PASS:
   monitor subscribes reliable. A stock `topic_tools relay` with `qos_overrides`
   republishes it.
 - **Startup order.** The sim runs from launch, so the robot has fallen before the policy
-  is up. `policy_node` calls `reset_world` to the `stand` keyframe, then marks itself
-  healthy. `loco` and `monitor` wait on that, because otherwise `fell_over` latches at
-  startup.
+  is up. `policy_node` commands the stand pose, calls `reset_world` to the `stand`
+  keyframe, and marks itself healthy only after 2 s upright under the policy. `loco` and
+  `monitor` wait on that, because otherwise `fell_over` latches at startup. An earlier
+  version marked itself healthy at the reset and published nothing before it; 1 run in
+  10 then started the monitor on a robot that was down.
 - **Wrench body name.** `ExternalWrenchPlugin` reads the body name from
   `wrench.header.frame_id`, and the force is in the body frame.
 - **Network.** `archive.ubuntu.com` gives hash mismatches from this network. The image
@@ -97,7 +120,8 @@ Results on the dev PC (2026-12-09), 3/3 PASS:
   world frame and its angular in the body frame. The real sportmode odom bridge may
   differ. The monitor's `fell_over` uses only the pose.
 - **The depth cloud excludes the robot's own body.** Robot geoms are hidden from the
-  camera, so the cloud never contains the robot. Sky pixels come back at the far plane.
+  camera, so the cloud never contains the robot, which a real head camera can see. Sky
+  pixels come back at the far plane.
   The cloud is raw optical points from a camera pitched 40° down, which is what the pc
   publishes at the neutral head pose. The monitor's `real_g1` remap does not undo that
   pitch.
@@ -108,10 +132,10 @@ Results on the dev PC (2026-12-09), 3/3 PASS:
   FSM state.
 - **Untested here.** `g1_mode.py` (`Start()`, api 7107).
 - **Not simulated.** Livox lidar and IMU, `rt/lowstate`, hands.
-- **Standing drift.** At zero command the policy drifts (about 0.4 m over 10 s).
 
 ## Next
 
 1. Run the pc navigator against the sim, so that `/path_manager/status` is real.
-2. A `collision_imminent` scenario that walks toward `scene.yaml`'s wall.
-3. Livox: `Mujoco3dLidarPlugin` gives `/livox/lidar` without new code.
+2. A `collision_imminent` scenario that walks toward `scene.yaml`'s wall (x 6 m).
+3. Livox: `Mujoco3dLidarPlugin` publishes PointCloud2, possibly with config alone
+   (untested).

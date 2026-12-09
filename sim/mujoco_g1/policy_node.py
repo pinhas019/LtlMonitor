@@ -14,11 +14,12 @@ import numpy as np
 import yaml
 
 from loco_service import LocoState, serve
-from walk_policy import LEG_DEFAULT, LEG_JOINTS, POLICY_DT, WalkPolicy
+from walk_policy import LEG_DEFAULT, LEG_JOINTS, POLICY_DT, WalkPolicy, upright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESET_SERVICE = "/mujoco_ros2_control_node/reset_world"
 READY_FILE = "/tmp/g1_policy_walking"
+READY_AFTER_TICKS = 100  # 2 s at 50 Hz
 
 
 def ros_guard(env):
@@ -62,6 +63,7 @@ def main():
     def on_odom(m):
         o, w = m.pose.pose.orientation, m.twist.twist.angular  # angular: body frame
         state["quat"] = np.array([o.w, o.x, o.y, o.z])
+        state["z"] = m.pose.pose.position.z
         state["ang"] = np.array([w.x, w.y, w.z])
 
     # The sim runs from launch, so the robot has fallen by the time this node is up.
@@ -72,7 +74,11 @@ def main():
 
     def tick():
         nonlocal policy
-        if len(state) < 4 or not reset.service_is_ready():
+        if policy is None:
+            # Until the policy runs, command the keyframe's pose: the forward controller
+            # otherwise holds its startup command and jolts the robot right after the reset.
+            pub.publish(Float64MultiArray(data=targets.tolist()))
+        if len(state) < 5 or not reset.service_is_ready():
             return  # sim not up yet
         if phase["reset"] is None:
             phase["reset"] = reset.call_async(ResetWorld.Request(keyframe="stand"))
@@ -84,11 +90,15 @@ def main():
         if policy is None:
             policy = WalkPolicy(policy_path)
             print("sim reset to 'stand'; policy walking", flush=True)
-            open(READY_FILE, "w").close()  # compose healthcheck: the robot is standing
             return  # next tick reads post-reset state
         targets[leg_idx] = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
                                        loco.velocity())
         pub.publish(Float64MultiArray(data=targets.tolist()))
+        if policy.ticks == READY_AFTER_TICKS:
+            if not upright(state["z"], state["quat"]):
+                raise SystemExit("fell within 2 s of the reset; not marking ready")
+            open(READY_FILE, "w").close()  # compose healthcheck: standing under the policy
+            print("standing 2 s under the policy: ready", flush=True)
 
     node.create_subscription(JointState, "/joint_states", on_joints, 10)
     node.create_subscription(Odometry, "/odom", on_odom, 10)

@@ -8,6 +8,18 @@ the plan.
 
 ---
 
+# Session 7: the monitor on a walking MuJoCo G1, all in docker (2026-12-09)
+
+Branch `sim/feat-mujoco-g1-loco` (worktree `~/skillMonitor-sim`), `sim/mujoco_g1/`.
+mujoco_ros2_control (apt) runs the G1, Unitree's policy walks it, and awesome-humanoid's
+`loco_server.py` (mounted `:ro` into `loco` only) drives it. Monitor 1.0.0 (`real_g1`)
+watches over topics only. `docker compose up --abort-on-container-exit --exit-code-from
+harness` passes: live, then a 2 m walk with no false fall, then a push leading to
+`fell_over` VIOLATED and ABORT. `/path_manager/status` is a stand-in. Next: the pc
+navigator on the sim. See `sim/mujoco_g1/README.md`.
+
+---
+
 # Session 6 — the monitor on a system it cannot see, and an RA-L draft (2026-11-30)
 
 **Rule from the operator (do not re-litigate):** the monitor gets a skill description,
