@@ -35,6 +35,10 @@ def command_order(controllers_yaml):
 
 def main():
     ros_guard(os.environ)
+    # A restarted (not recreated) container keeps /tmp: a ready file from the last run
+    # would mark it healthy before the reset, and the monitor would start on a fallen robot.
+    if os.path.exists(READY_FILE):
+        os.remove(READY_FILE)
     import rclpy
     from nav_msgs.msg import Odometry
     from sensor_msgs.msg import JointState

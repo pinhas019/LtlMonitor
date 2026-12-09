@@ -48,14 +48,18 @@ docker compose -f docker-compose.yml -f docker-compose.view.yml up   # harness r
 docker compose down                                                  # close it
 ```
 
-The robot's geoms are in group 3 so the depth camera does not see them, and the viewer
-draws groups 0–2 by default, so the robot is hidden. Pressing `3` shows it, but **in both
-runs that did, the robot fell ~2 s later** (the harness then FAILs) and the sim once
-segfaulted (exit -11). The viewer renders in software here (Mesa: no GPU driver in the
-container) and the controller manager logs 500 Hz overruns; software GL starving the
-loop is the suspected cause, not proven. Untried fix: the NVIDIA runtime for the `sim`
-service. Without pressing `3` the harness passed (1 run). If the X server refuses the
-container, run `xhost +SI:localuser:$(id -un)` once.
+The robot's geoms are in group 3 so the depth camera does not see them; the viewer draws
+groups 0–2 by default, so **press `3` to show the robot**. The viewer renders in software
+(Mesa llvmpipe: the host's NVIDIA container toolkit is not installed, the `nvidia` docker
+runtime points at a missing binary). Uncapped, llvmpipe's threads starved the stack: in
+both runs that showed the robot it fell ~2 s later and the sim once segfaulted (exit -11).
+The overlay caps it at `LP_NUM_THREADS=2` (`SIM_GL_THREADS`): with the robot shown the
+navigator circle then PASSed (1 run). If the X server refuses the container, run
+`xhost +SI:localuser:$(id -un)` once.
+
+Watch the navigator circle:
+`docker compose -f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.view.yml up`,
+press `3`, and `docker compose ... down` when done.
 
 **The navigator drives it.** `docker-compose.nav.yml` runs awesome-humanoid's pc
 navigator against the sim, unchanged, from `${AWESOME_HUMANOID}/pc` mounted read-only:
@@ -72,7 +76,7 @@ docker compose -f docker-compose.yml -f docker-compose.nav.yml up --abort-on-con
 it re-snaps the navigator's origin, sends a circle (radius 1.5 m, 8 waypoints a lap,
 2 laps, left of the start, CCW) on `/path_manager/set_waypoints`, and PASSes when the
 navigator reports `finished`, the robot turned ≥ 1.8 laps, the pelvis stayed above
-0.5 m and `fell_over` stayed ACCEPTED. Result: PASS, 1.95 laps in 55 s (1 run so far).
+0.5 m and `fell_over` stayed ACCEPTED. Results: 4 PASS of 5 runs (1.95–1.96 laps in 52–55 s; one with the viewer). The FAIL was a stale health file, fixed: a restarted (not recreated) policy container kept `/tmp/g1_policy_walking`, so the monitor started on the fallen robot. `policy_node` now deletes it at start.
 `NAV_RADIUS` / `NAV_LAPS` change the circle.
 
 The config is the host-tuned `config/pc/path_manager.yaml` + its `cfdwa_tuning.yaml`
@@ -183,7 +187,7 @@ Results on the dev PC (2026-12-09):
 
 ## Next
 
-1. Soak the navigator check (1 run so far); the viewer on the GPU, to watch the circles.
+1. Soak the navigator check (5 runs so far); GPU rendering needs the NVIDIA container toolkit on the host.
 2. A `collision_imminent` scenario that walks toward `scene.yaml`'s wall (x 6 m).
 3. Livox: `Mujoco3dLidarPlugin` publishes PointCloud2, possibly with config alone
    (untested).
