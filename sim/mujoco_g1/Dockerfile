@@ -54,7 +54,7 @@ ARG UNITREE_SDK_SHA
 RUN apt-update && apt-get install -y --no-install-recommends python3-pip \
       ros-humble-mujoco-ros2-control-msgs \
     && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
+    && pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 \
     && pip3 install --no-cache-dir "numpy<2" mujoco==${MUJOCO_VERSION} pytest cyclonedds==0.10.2
 # A checkout on PYTHONPATH, not a pip install: its g1/b2/h1 dirs have no __init__.py, so
 # setup.py's find_packages drops them and `import unitree_sdk2py` fails.

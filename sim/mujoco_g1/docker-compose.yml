@@ -18,9 +18,9 @@
 # episode viewer's), unitree DDS on lo, domain 7. policy_node refuses domain 0 / LAN.
 # Fast DDS shared memory: every container runs as one user (SHM does not cross users: a
 # root container discovers the others' topics and never receives their data) and they
-# share ONE private IPC namespace, the sim's. Not `ipc: host`: participants killed
-# mid-run leave segments in the host's /dev/shm, and a later run hung on them. A fresh
-# namespace per `up` starts clean. Cost: a ROS tool on the host discovers the stack's
+# share ONE private IPC namespace, the sim's. Not `ipc: host`: with it 1 run in 3 hung,
+# with stale fastrtps segments of killed participants in the host's /dev/shm (suspected
+# cause, not proven). A fresh namespace per `up` starts clean. Cost: a ROS tool on the host discovers the stack's
 # topics but gets no data; use `docker compose run --rm --no-deps harness ros2 ...`.
 
 x-ros: &ros
