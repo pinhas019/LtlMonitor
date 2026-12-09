@@ -1,0 +1,3 @@
+# Static world for the G1 sim. Baked into the scene at image build (make_scene.py).
+obstacles:
+  - {name: wall, pos: [4.0, 0.0, 1.0], size: [0.05, 1.5, 1.0]}
