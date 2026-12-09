@@ -24,7 +24,8 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `walk_policy.py` | the policy, with no ROS dependency |
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
 | `loco_service.py` | `LocoState` (7001/7101/7105, 1 s dead-man); `serve()` refuses DDS domain 0 or any iface but `lo` |
-| `ros/` | `sim.launch.py`, `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
+| `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
+| `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
 | `monitor/host.yaml` | monitor host config with the stack's own topic names |
 | `harness.py` | end-to-end check (compose service `harness`) |
 | `test_*.py` | mocked unit tests, run at policy-image build |
@@ -37,6 +38,21 @@ docker compose build
 docker compose up --abort-on-container-exit --exit-code-from harness   # exit 0 = PASS
 docker compose up sim policy loco monitor                              # just run it
 ```
+
+**Watch it.** `docker-compose.view.yml` opens the MuJoCo viewer on the host's X display
+(`SIM_HEADLESS=false`, X socket and `$XAUTHORITY` mounted read-only):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.view.yml up   # harness runs; the rest stays up
+docker compose down                                                  # close it
+```
+
+Press `3` in the viewer to show the robot: its geoms are in group 3 so the depth camera
+does not see them, and the viewer draws groups 0–2 by default. The robot falls first;
+the policy then resets it to `stand`, the harness walks it ~2 m and pushes it over. If
+the X server refuses the container, run `xhost +SI:localuser:$(id -un)` once. The viewer
+renders in software here (Mesa, no GPU driver in the container), so the controller manager
+logs 500 Hz overruns; the harness still passed (1 run).
 
 Then drive it like the control node would: UDP `struct.pack("<3f", vx, vy, wz)` to
 `127.0.0.1:18891`.
@@ -127,7 +143,7 @@ Results on the dev PC (2026-12-09):
   pitch.
 - **`collision_imminent` is not verified.** Measured on the ray-cast version of this
   camera, `collision_risk` fires only within about 0.3 m of the pelvis.
-- **No viewer.** It runs headless. The GUI needs X11 in the container.
+- **Viewer is opt-in.** Headless by default; `docker-compose.view.yml` opens it (see Run).
 - **Arms.** They are held at 0 by stiff position actuators. Velocity is accepted in any
   FSM state.
 - **Untested here.** `g1_mode.py` (`Start()`, api 7107).
