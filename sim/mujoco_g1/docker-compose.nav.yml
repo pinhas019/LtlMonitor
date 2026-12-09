@@ -1,0 +1,46 @@
+# awesome-humanoid's pc navigator drives the sim G1 from its camera:
+#   docker compose -f docker-compose.yml -f docker-compose.nav.yml up --abort-on-container-exit --exit-code-from harness
+# path_manager (traversability_source "raw" = /depth_anything/points) -> /cmd_vel ->
+# movement_layer -> UDP -> loco_server -> Unitree policy. Both pc nodes run UNCHANGED
+# from ${AWESOME_HUMANOID}/pc, mounted read-only. The harness becomes nav_check.py:
+# circle waypoints in, real /path_manager/status to the monitor, no stand-in.
+x-pc: &pc
+  network_mode: host
+  ipc: "service:sim"
+  user: "${SIM_UID:-1000}:${SIM_GID:-1000}"
+  image: skill-monitor/g1-nav:${TAG:-dev}
+  environment:
+    ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-42}"
+    ROS_LOCALHOST_ONLY: "1"
+    HOME: /tmp
+    PYTHONUNBUFFERED: "1"
+    CONFIG_DIR: /awesome-humanoid/config
+  volumes:
+    - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
+    - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+  working_dir: /awesome-humanoid/pc
+  depends_on:
+    policy: {condition: service_healthy}
+
+services:
+  nav:
+    <<: *pc
+    build: {context: ., target: nav}
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash
+      && python3 /app/nav/nav_config.py /awesome-humanoid/config/pc /app/nav/sim_overlay.yaml /tmp/path_manager.yaml
+      && exec python3 -u src/main/path_manager.py --config /tmp/path_manager.yaml"]
+
+  movement:
+    <<: *pc
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash
+      && exec python3 -u src/main/movement_layer.py --ros-args -p loco_port:=18891"]
+
+  harness:
+    image: skill-monitor/g1-nav:${TAG:-dev}
+    volumes: ["./nav/nav_check.py:/app/nav_check.py:ro"]
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u /app/nav_check.py"]
+    depends_on:
+      nav: {condition: service_started}
+      movement: {condition: service_started}
+      loco: {condition: service_started}
+      monitor: {condition: service_started}

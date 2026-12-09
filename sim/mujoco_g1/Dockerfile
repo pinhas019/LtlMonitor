@@ -68,3 +68,11 @@ WORKDIR /app
 # The scene + policy must walk before this image exists.
 RUN python3 check_walk.py /opt/g1/scene.xml /opt/g1/motion.pt && python3 -m pytest -q test_*.py
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u policy_node.py"]
+
+# awesome-humanoid's pc navigator (path_manager + movement_layer), mounted :ro at run time.
+FROM policy AS nav
+RUN apt-update && apt-get install -y --no-install-recommends \
+      ros-humble-grid-map-msgs python3-scipy python3-opencv \
+ && rm -rf /var/lib/apt/lists/*
+COPY nav /app/nav
+RUN cd /app/nav && python3 -m pytest -q -p no:cacheprovider test_nav_config.py

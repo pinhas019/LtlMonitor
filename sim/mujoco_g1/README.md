@@ -28,6 +28,7 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
 | `monitor/host.yaml` | monitor host config with the stack's own topic names |
 | `harness.py` | end-to-end check (compose service `harness`) |
+| `docker-compose.nav.yml`, `nav/` | the pc navigator drives the sim: `sim_overlay.yaml` (sim config layer), `nav_config.py` (merges it onto the host config), `nav_check.py` (circle check) |
 | `test_*.py` | mocked unit tests, run at policy-image build |
 
 ## Run
@@ -47,12 +48,40 @@ docker compose -f docker-compose.yml -f docker-compose.view.yml up   # harness r
 docker compose down                                                  # close it
 ```
 
-Press `3` in the viewer to show the robot: its geoms are in group 3 so the depth camera
-does not see them, and the viewer draws groups 0–2 by default. The robot falls first;
-the policy then resets it to `stand`, the harness walks it ~2 m and pushes it over. If
-the X server refuses the container, run `xhost +SI:localuser:$(id -un)` once. The viewer
-renders in software here (Mesa, no GPU driver in the container), so the controller manager
-logs 500 Hz overruns; the harness still passed (1 run).
+The robot's geoms are in group 3 so the depth camera does not see them, and the viewer
+draws groups 0–2 by default, so the robot is hidden. Pressing `3` shows it, but **in both
+runs that did, the robot fell ~2 s later** (the harness then FAILs) and the sim once
+segfaulted (exit -11). The viewer renders in software here (Mesa: no GPU driver in the
+container) and the controller manager logs 500 Hz overruns; software GL starving the
+loop is the suspected cause, not proven. Untried fix: the NVIDIA runtime for the `sim`
+service. Without pressing `3` the harness passed (1 run). If the X server refuses the
+container, run `xhost +SI:localuser:$(id -un)` once.
+
+**The navigator drives it.** `docker-compose.nav.yml` runs awesome-humanoid's pc
+navigator against the sim, unchanged, from `${AWESOME_HUMANOID}/pc` mounted read-only:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.nav.yml build
+docker compose -f docker-compose.yml -f docker-compose.nav.yml up --abort-on-container-exit --exit-code-from harness
+```
+
+`path_manager.py` plans on the sim camera's cloud (`traversability_source: raw` =
+`/depth_anything/points`, its own floor fit, A*), publishes `/cmd_vel` and the real
+`/path_manager/status`. `movement_layer.py` forwards `/cmd_vel` over UDP to
+`loco_server`, which drives the Unitree policy. The harness becomes `nav/nav_check.py`:
+it re-snaps the navigator's origin, sends a circle (radius 1.5 m, 8 waypoints a lap,
+2 laps, left of the start, CCW) on `/path_manager/set_waypoints`, and PASSes when the
+navigator reports `finished`, the robot turned ≥ 1.8 laps, the pelvis stayed above
+0.5 m and `fell_over` stayed ACCEPTED. Result: PASS, 1.95 laps in 55 s (1 run so far).
+`NAV_RADIUS` / `NAV_LAPS` change the circle.
+
+The config is the host-tuned `config/pc/path_manager.yaml` + its `cfdwa_tuning.yaml`
+overlay with `nav/sim_overlay.yaml` on top (merged by `nav/nav_config.py` into
+`/tmp`; nothing in awesome-humanoid is edited). The sim layer: raw source, `/odom`,
+the `astar` planner and `legacy` recovery (no head servo in the sim: `cf_dwa_move` and
+`path_seek` move the head), `/cmd_vel` straight to movement_layer (no `control_layer`
+arbiter), 0.5 m/s and 0.8 rad/s caps, AUTOMATIC on start. path_manager logs once that
+`trav_interfaces` is missing (the head service client); nothing else uses it here.
 
 Then drive it like the control node would: UDP `struct.pack("<3f", vx, vy, wz)` to
 `127.0.0.1:18891`.
@@ -129,9 +158,12 @@ Results on the dev PC (2026-12-09):
 
 ## Known limits
 
-- **`/path_manager/status` is a stand-in.** `harness.py` publishes it as `AUTOMATIC` /
-  `following`, because the pc navigator does not run against the sim. The nav formula
-  and the phase are not evidence.
+- **`/path_manager/status` is a stand-in in `harness.py`** (walk + push), published as
+  `AUTOMATIC` / `following`. It is real under `docker-compose.nav.yml`.
+- **The navigator runs without `control_layer`** (manual/auto arbiter, E-STOP) and without
+  a head: `cf_dwa_move`, the host's preferred planner, and `path_seek` recovery are not
+  exercised. The pc checkout is whatever `${AWESOME_HUMANOID}/pc` holds (here
+  `pilot/ansible-deploy` with uncommitted docs changes, at pc 1.0.6 `dev` + those).
 - **`/odom` comes from mujoco_ros2_control's free joint.** Its twist linear is in the
   world frame and its angular in the body frame. The real sportmode odom bridge may
   differ. The monitor's `fell_over` uses only the pose.
@@ -151,7 +183,7 @@ Results on the dev PC (2026-12-09):
 
 ## Next
 
-1. Run the pc navigator against the sim, so that `/path_manager/status` is real.
+1. Soak the navigator check (1 run so far); the viewer on the GPU, to watch the circles.
 2. A `collision_imminent` scenario that walks toward `scene.yaml`'s wall (x 6 m).
 3. Livox: `Mujoco3dLidarPlugin` publishes PointCloud2, possibly with config alone
    (untested).

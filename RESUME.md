@@ -15,8 +15,10 @@ mujoco_ros2_control (apt) runs the G1, Unitree's policy walks it, and awesome-hu
 `loco_server.py` (mounted `:ro` into `loco` only) drives it. Monitor 1.0.0 (`real_g1`)
 watches over topics only. `docker compose up --abort-on-container-exit --exit-code-from
 harness` passes: live, then a 2 m walk with no false fall, then a push leading to
-`fell_over` VIOLATED and ABORT. `/path_manager/status` is a stand-in. Next: the pc
-navigator on the sim. Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
+`fell_over` VIOLATED and ABORT. `-f docker-compose.nav.yml`: awesome-humanoid's pc
+`path_manager` (raw camera cloud, A*) + `movement_layer` drive the policy round a 1.5 m
+circle, 2 laps, real `/path_manager/status` (PASS 1/1). Viewer: pressing `3` (robot) made
+it fall twice; GPU runtime untried. Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
 `3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
 
 ---
