@@ -16,7 +16,8 @@ mujoco_ros2_control (apt) runs the G1, Unitree's policy walks it, and awesome-hu
 watches over topics only. `docker compose up --abort-on-container-exit --exit-code-from
 harness` passes: live, then a 2 m walk with no false fall, then a push leading to
 `fell_over` VIOLATED and ABORT. `/path_manager/status` is a stand-in. Next: the pc
-navigator on the sim. See `sim/mujoco_g1/README.md`.
+navigator on the sim. Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
+`3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
 
 ---
 

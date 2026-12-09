@@ -16,11 +16,13 @@ from launch_ros.parameter_descriptions import ParameterFile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 URDF = os.environ.get("G1_URDF", "/opt/g1/g1.urdf")
+HEADLESS = os.environ.get("SIM_HEADLESS", "true")  # "false": MuJoCo viewer on $DISPLAY
 
 
 def generate_launch_description():
     with open(URDF) as f:
-        description = {"robot_description": f.read()}
+        description = {"robot_description": f.read().replace(
+            '<param name="headless">true</param>', f'<param name="headless">{HEADLESS}</param>')}
     controllers = os.path.join(HERE, "controllers.yaml")
     sim = Node(
         package="mujoco_ros2_control", executable="ros2_control_node", output="both",

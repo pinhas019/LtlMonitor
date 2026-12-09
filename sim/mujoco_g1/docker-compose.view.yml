@@ -1,0 +1,12 @@
+# Opens the MuJoCo viewer on the host's X display:
+#   xhost +SI:localuser:$(id -un)   # once per login, if the X server refuses
+#   docker compose -f docker-compose.yml -f docker-compose.view.yml up --abort-on-container-exit --exit-code-from harness
+services:
+  sim:
+    environment:
+      SIM_HEADLESS: "false"
+      DISPLAY: "${DISPLAY:-:1}"
+      XAUTHORITY: /tmp/.Xauthority
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
