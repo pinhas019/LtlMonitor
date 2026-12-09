@@ -1,0 +1,15 @@
+# mujoco_ros2_control_plugins loaded into the sim (stock, no hand-written bridge).
+/**:
+  ros__parameters:
+    mujoco_plugins:
+      depth_camera:
+        type: "mujoco_ros2_control_plugins/CameraPlugin"
+        camera_publish_rate: 10.0
+        camera:                       # = the MJCF camera make_scene.py adds
+          policy: streaming
+          frame_name: camera_color_optical_frame
+          info_topic: /sim/camera/camera_info
+          image_topic: /sim/camera/color
+          depth_topic: /sim/camera/depth    # 32FC1 metres -> depth_image_proc -> points
+      push:                           # ~/apply_wrench: the harness's shove
+        type: "mujoco_ros2_control_plugins/ExternalWrenchPlugin"
