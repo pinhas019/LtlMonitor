@@ -1,0 +1,5 @@
+# On top of sim_overlay.yaml when an operator drives (docker-compose.operator.yml):
+# the host's wiring again, control_layer arbitrating between the console and the planner.
+path_manager:
+  cmd_vel_topic: "/trav/cmd_vel"   # control_layer's AUTO input; it owns /cmd_vel
+  default_mode_on_start: 0         # MANUAL until the console's AUTO

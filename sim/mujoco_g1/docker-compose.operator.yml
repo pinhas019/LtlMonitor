@@ -1,0 +1,88 @@
+# Operate the sim G1 like the real one: waypoints from the pc navigation GUI
+# (maps/metric_map_app.py), MANUAL/AUTO + WASD from the G1 console (g1_console.py).
+#   xhost +SI:localuser:$(id -un)    # once per login, if X refuses
+#   docker compose -f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.operator.yml \
+#     [-f docker-compose.view.yml] up sim policy loco monitor nav movement control navgui console
+#
+#   console --UDP 127.0.0.1:8898--> control_layer --/cmd_vel--> movement_layer --UDP--> loco_server
+#   navgui  --/path_manager/set_waypoints--> path_manager --/trav/cmd_vel (AUTO)--> control_layer
+#
+# Off the real robot: G1_LINK=local (robot rows disabled), no agent pin/token in LOCAL_DIR
+# (every agent call refuses before connecting), no docker/sudo/ssh keys in the containers.
+# The console's local rows (app/control/movement via `sudo docker`) cannot start here:
+# compose runs those parts. Do not start Path planning from the GUI's Setup tab: compose's
+# `nav` is the navigator.
+x-x11: &x11
+  DISPLAY: "${DISPLAY:-:1}"
+  XAUTHORITY: /tmp/.Xauthority
+x-op: &op
+  network_mode: host
+  ipc: "service:sim"
+  user: "${SIM_UID:-1000}:${SIM_GID:-1000}"
+  image: skill-monitor/g1-nav:${TAG:-dev}
+  working_dir: /awesome-humanoid/pc
+  depends_on:
+    policy: {condition: service_healthy}
+x-op-env: &openv
+  ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-42}"
+  ROS_LOCALHOST_ONLY: "1"
+  HOME: /tmp
+  PYTHONUNBUFFERED: "1"
+  CONFIG_DIR: /awesome-humanoid/config
+  LOCAL_DIR: /data
+  G1_LINK: local
+x-op-vol: &opvol
+  - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
+  - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+  - "${SIM_DATA:-./var}/operator:/data"
+
+services:
+  nav:   # the operator wiring on top of the sim layer; config in /data so the GUI's Config edits it
+    environment: *openv
+    volumes: *opvol
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash
+      && python3 /app/nav/nav_config.py /awesome-humanoid/config/pc /app/nav/sim_overlay.yaml
+         /app/nav/operator_overlay.yaml /data/path_manager.yaml
+      && exec python3 -u src/main/path_manager.py --config /data/path_manager.yaml"]
+
+  control:
+    <<: *op
+    environment: *openv
+    volumes: *opvol
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash
+      && exec python3 -u src/main/control_layer.py --ros-args -p net:=udp
+         -p cmd_vel_topic:=/cmd_vel -p nav_cmd_vel_topic:=/trav/cmd_vel"]
+
+  navgui:
+    <<: *op
+    environment: {<<: [*openv, *x11]}
+    volumes:
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+      - "${SIM_DATA:-./var}/operator:/data"
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash
+      && until [ -f /data/path_manager.yaml ]; do sleep 1; done
+      && exec python3 -u maps/metric_map_app.py --config /data/path_manager.yaml"]
+
+  console:
+    <<: *op
+    environment: {<<: [*openv, *x11]}
+    volumes:
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+      - "${SIM_DATA:-./var}/operator:/data"
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u g1_console.py"]
+
+  harness:   # opt-in: the chain without the GUIs (console packets + GUI waypoints, scripted)
+    profiles: [check]
+    image: skill-monitor/g1-nav:${TAG:-dev}
+    volumes:
+      - "./nav/operator_check.py:/app/operator_check.py:ro"
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u /app/operator_check.py"]
+    depends_on:
+      control: {condition: service_started}

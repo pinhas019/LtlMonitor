@@ -9,3 +9,10 @@ def test_sim_layer_wins_and_host_tuning_survives(tmp_path):
     sim = tmp_path / "sim.yaml"
     sim.write_text("path_manager:\n  planner: astar\n")
     assert merged(str(tmp_path), str(sim)) == {"planner": "astar", "a": 1, "b": 2, "c": 2}
+
+
+def test_later_overlay_wins(tmp_path):
+    (tmp_path / "path_manager.yaml").write_text("path_manager:\n  a: 1\n")
+    (tmp_path / "s.yaml").write_text("path_manager:\n  a: 2\n  b: 2\n")
+    (tmp_path / "o.yaml").write_text("path_manager:\n  a: 3\n")
+    assert merged(str(tmp_path), str(tmp_path / "s.yaml"), str(tmp_path / "o.yaml")) == {"a": 3, "b": 2}

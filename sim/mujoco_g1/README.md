@@ -28,6 +28,7 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
 | `monitor/host.yaml` | monitor host config with the stack's own topic names |
 | `harness.py` | end-to-end check (compose service `harness`) |
+| `docker-compose.operator.yml` | the nav GUI + G1 console on X, with `control_layer`; `nav/operator_overlay.yaml`, `nav/operator_check.py` |
 | `docker-compose.nav.yml`, `nav/` | the pc navigator drives the sim: `sim_overlay.yaml` (sim config layer), `nav_config.py` (merges it onto the host config), `nav_check.py` (circle check) |
 | `test_*.py` | mocked unit tests, run at policy-image build |
 
@@ -78,6 +79,48 @@ it re-snaps the navigator's origin, sends a circle (radius 1.5 m, 8 waypoints a 
 navigator reports `finished`, the robot turned ≥ 1.8 laps, the pelvis stayed above
 0.5 m and `fell_over` stayed ACCEPTED. Results: 4 PASS of 5 runs (1.95–1.96 laps in 52–55 s; one with the viewer). The FAIL was a stale health file, fixed: a restarted (not recreated) policy container kept `/tmp/g1_policy_walking`, so the monitor started on the fallen robot. `policy_node` now deletes it at start.
 `NAV_RADIUS` / `NAV_LAPS` change the circle.
+
+**Operate it like the real robot.** `docker-compose.operator.yml` adds the pc navigation
+GUI (`maps/metric_map_app.py`) for waypoints and the G1 console (`g1_console.py`) for
+MANUAL/AUTO and driving, both on the host's X display, plus `control_layer`, the
+manual/auto arbiter:
+
+```bash
+C="-f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.operator.yml -f docker-compose.view.yml"
+docker compose $C up -d sim policy loco monitor nav movement control navgui console
+docker compose $C --profile check run --rm harness     # scripted check, GUIs not needed
+docker compose $C down
+```
+
+```
+console --UDP 127.0.0.1:8898--> control_layer --/cmd_vel--> movement_layer --UDP--> loco_server
+navgui  --/path_manager/set_waypoints--> path_manager --/trav/cmd_vel (AUTO)--> control_layer
+```
+
+Draw waypoints on the GUI's map (double-left adds one, index 0 is the locked origin),
+then press AUTO in the console; MANUAL and the green stick (or WASD) drive by hand.
+`nav/operator_overlay.yaml` puts the host wiring back on top of the sim layer
+(`/trav/cmd_vel`, MANUAL on start), and the merged config is written to
+`var/operator/path_manager.yaml`, which the GUI's Config button edits.
+
+- **Off the real robot.** `G1_LINK=local` disables the console's robot rows, but
+  `g1_ip()` still resolves to the G1's address and the FSM buttons and the GUI's camera
+  restart call the robot agent ungated. What stops them: `LOCAL_DIR` is
+  `var/operator/`, which holds no agent certificate pin or token, so every agent call
+  refuses before connecting ("no agent certificate pin", checked). The containers also
+  have no docker, sudo or ssh keys, and the G1's addresses do not route from this PC.
+  Do not put a `local.yaml` with the pin into `var/operator/`.
+- **Not used here.** The console's own rows (app/control/movement start through
+  `sudo docker` with `trav` images this PC does not have; compose runs those parts) and
+  START ALL. The GUI's Setup rows: do not start Path planning there (compose's `nav` is
+  the navigator; two would fight). Its banner reads NOT ACTIVE because it did not start
+  the processes itself. Its camera panels wait for `/depth_anything/color_image`, which
+  the sim does not publish (the cloud is `/depth_anything/points`).
+- **Results.** The scripted check (`nav/operator_check.py`: the console's packets via
+  `network_layer.encode_cmd`, the GUI's waypoint message, AUTO, MANUAL) PASSed 1/1:
+  2.26 m in MANUAL, both waypoints in 10 s in AUTO, no fall. Both windows opened (1 run). Starting
+  everything with the viewer at once, the policy once saw the robot fall within 2 s of
+  its reset and refused to mark ready; `up -d` again restarted it and it stood.
 
 The config is the host-tuned `config/pc/path_manager.yaml` + its `cfdwa_tuning.yaml`
 overlay with `nav/sim_overlay.yaml` on top (merged by `nav/nav_config.py` into

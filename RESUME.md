@@ -18,6 +18,8 @@ harness` passes: live, then a 2 m walk with no false fall, then a push leading t
 `fell_over` VIOLATED and ABORT. `-f docker-compose.nav.yml`: awesome-humanoid's pc
 `path_manager` (raw camera cloud, A*) + `movement_layer` drive the policy round a 1.5 m
 circle, 2 laps, real `/path_manager/status` (4/5 PASS, the FAIL a stale health file, fixed).
+`-f docker-compose.operator.yml`: the pc nav GUI sets waypoints and g1_console drives
+(MANUAL/AUTO) through control_layer; off the robot because LOCAL_DIR has no agent pin/token.
 Viewer: software GL capped at 2 threads, press `3` for the robot (uncapped it fell; no NVIDIA toolkit on the host). Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
 `3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
 

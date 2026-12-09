@@ -73,6 +73,7 @@ CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u policy_
 FROM policy AS nav
 RUN apt-update && apt-get install -y --no-install-recommends \
       ros-humble-grid-map-msgs python3-scipy python3-opencv \
+      python3-tk python3-pil python3-pil.imagetk psmisc \
  && rm -rf /var/lib/apt/lists/*
 COPY nav /app/nav
 RUN cd /app/nav && python3 -m pytest -q -p no:cacheprovider test_nav_config.py
