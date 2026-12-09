@@ -193,7 +193,7 @@ stream and has no episode list. UML for this path:
 | robot | `deploy/docker-compose.robot.yml` | clock, evaluator, monitor tier-1, supervisor |
 | server | `deploy/docker-compose.server.yml` | clock, monitor tier-2, gateway, frontend |
 | sim | `sim/docker-compose.sim.yml` | mujoco, nav2, clock, evaluator, monitor, foxglove, dozzle |
-| sim (G1 walking) | `sim/mujoco_g1/docker-compose.yml` | mujoco_ros2_control G1, walking policy, awesome-humanoid `loco_server.py` (mounted `:ro`), monitor 1.0.0, harness; `docker-compose.view.yml` adds the MuJoCo viewer, `docker-compose.nav.yml` the pc navigator (path_manager + movement_layer, mounted `:ro`) driving a circle; see [sim/mujoco_g1/README.md](../sim/mujoco_g1/README.md) |
+| sim (G1 walking) | `sim/mujoco_g1/docker-compose.yml` | mujoco_ros2_control G1, walking policy, awesome-humanoid `loco_server.py` (mounted `:ro`), monitor 1.0.0, harness; `docker-compose.view.yml` adds the MuJoCo viewer, `docker-compose.nav.yml` the pc navigator (path_manager + movement_layer, mounted `:ro`) driving a circle, `docker-compose.operator.yml` the pc nav GUI + G1 console + control_layer; see [sim/mujoco_g1/README.md](../sim/mujoco_g1/README.md) |
 | dev overlay | `deploy/docker-compose.dev.yml` | the live source mount, applied over any of the above |
 
 Volumes: `/config` read-only (adapters + specs), `/data` read-write (verdicts + renders).
