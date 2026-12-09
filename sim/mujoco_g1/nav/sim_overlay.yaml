@@ -1,0 +1,19 @@
+# The sim's differences from the host-tuned pc config (config/pc/path_manager.yaml +
+# cfdwa_tuning.yaml, read from the awesome-humanoid checkout). Omitted = host value.
+path_manager:
+  traversability_source: "raw"            # the sim camera's depth cloud, no gridmap chain
+  raw_points_topic: "/depth_anything/points"
+  odom_topic: "/odom"                     # mujoco_ros2_control's free-joint odom
+  raw_odom_topic: "/odom"
+  odometry_source: "External"
+  # No head servo in the sim: a planner and recovery that never move the head.
+  planner: "astar"
+  preferred_planner: "astar"
+  active_planners: ["astar"]
+  recovery_mode: "legacy"
+  # No control_layer arbiter here: straight to movement_layer.
+  cmd_vel_topic: "/cmd_vel"
+  max_linear_speed: 0.5                   # what the Unitree policy tracks well
+  max_angular_speed: 0.8
+  default_mode_on_start: 1                # AUTOMATIC
+  map_file: "/nonexistent"                # waypoints come from /path_manager/set_waypoints
