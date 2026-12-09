@@ -7,6 +7,9 @@ services:
       SIM_HEADLESS: "false"
       DISPLAY: "${DISPLAY:-:1}"
       XAUTHORITY: /tmp/.Xauthority
+      # Software GL (Mesa llvmpipe): capped, or its threads starve the policy and the
+      # robot falls once it is drawn (key 3: 2 falls in 2 runs uncapped).
+      LP_NUM_THREADS: "${SIM_GL_THREADS:-2}"
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
