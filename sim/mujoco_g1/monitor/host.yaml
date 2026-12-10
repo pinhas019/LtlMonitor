@@ -6,5 +6,5 @@ spec: formulas_g1.json
 tick_hz: 1.0
 inputs:
   odom:   {topic: /odom}                    # mujoco_ros2_control free-joint odom (real: sportmode_odom_bridge)
-  points: {topic: /depth_anything/points}   # CameraPlugin depth -> depth_image_proc (real: pc Depth-Anything)
+  points: {topic: /depth_anything/points}   # the pc's Depth Anything on the sim head camera (depth service), as on the real robot
   status: {topic: /path_manager/status}     # STAND-IN from harness.py (real: pc path manager)
