@@ -22,6 +22,8 @@ circle, 2 laps, real `/path_manager/status` (4/5 PASS, the FAIL a stale health f
 (MANUAL/AUTO) through control_layer; off the robot because LOCAL_DIR has no agent pin/token.
 Console START ALL/rows fail by design (sudo, trav images, :ro pc); close with `compose down`
 (sim segfaulted once 3 s after the GUIs were closed, 2026-12-10). Joint states: `/joint_states`.
+Camera: 640x480 RGB at the G1 head mount -> the pc's Depth Anything (`depth` service, CPU: 1.3 s/frame).
+OPEN (2026-12-10): CPU-bound (load ~21/12, 295 sim overruns in 5 min); robot fell in AUTO. Needs the GPU (NVIDIA container toolkit) or a smaller camera.
 Viewer: software GL capped at 2 threads, press `3` for the robot (uncapped it fell; no NVIDIA toolkit on the host). Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
 `3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
 

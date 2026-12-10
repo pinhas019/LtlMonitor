@@ -7,6 +7,7 @@
 
 Refuses ROS domain 0 and a non-localhost ROS graph: the sim never joins the lab's.
 """
+import math
 import os
 import sys
 
@@ -20,6 +21,33 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESET_SERVICE = "/mujoco_ros2_control_node/reset_world"
 READY_FILE = "/tmp/g1_policy_walking"
 READY_AFTER_TICKS = 100  # 2 s at 50 Hz
+
+
+class PoseHold:
+    """Zero command -> hold the pose where it stopped. Unitree's policy never stops stepping
+    and its steps wander (5.6 m in 3 min at zero command, 2026-12-10); the real G1 stands
+    still. Feeds the policy a small body-frame velocity back toward the held pose.
+    ponytail: P-only, fixed gains; tune KP_* / MAX_* if it oscillates or still creeps."""
+    KP_XY, KP_YAW, MAX_V, MAX_W = 1.0, 1.0, 0.2, 0.3
+
+    def __init__(self):
+        self.held = None
+
+    def command(self, cmd, x, y, yaw):
+        """(vx, vy, wz) asked, world pose -> (vx, vy, wz) for the policy."""
+        if any(abs(c) > 1e-3 for c in cmd):
+            self.held = None
+            return cmd
+        if self.held is None:
+            self.held = (x, y, yaw)
+        hx, hy, hyaw = self.held
+        c, s = math.cos(yaw), math.sin(yaw)
+        ex, ey = hx - x, hy - y
+        clip = lambda v, m: max(-m, min(m, v))  # noqa: E731
+        return (clip(self.KP_XY * (c * ex + s * ey), self.MAX_V),
+                clip(self.KP_XY * (-s * ex + c * ey), self.MAX_V),
+                clip(self.KP_YAW * math.atan2(math.sin(hyaw - yaw), math.cos(hyaw - yaw)),
+                     self.MAX_W))
 
 
 def ros_guard(env):
@@ -67,6 +95,8 @@ def main():
     def on_odom(m):
         o, w = m.pose.pose.orientation, m.twist.twist.angular  # angular: body frame
         state["quat"] = np.array([o.w, o.x, o.y, o.z])
+        state["xy"] = (m.pose.pose.position.x, m.pose.pose.position.y)
+        state["yaw"] = math.atan2(2 * (o.w * o.z + o.x * o.y), 1 - 2 * (o.y * o.y + o.z * o.z))
         state["z"] = m.pose.pose.position.z
         state["ang"] = np.array([w.x, w.y, w.z])
 
@@ -75,6 +105,7 @@ def main():
     # policy fresh from there.
     reset = node.create_client(ResetWorld, RESET_SERVICE)
     phase = {"reset": None}
+    hold = PoseHold()
 
     def tick():
         nonlocal policy
@@ -82,7 +113,7 @@ def main():
             # Until the policy runs, command the keyframe's pose: the forward controller
             # otherwise holds its startup command and jolts the robot right after the reset.
             pub.publish(Float64MultiArray(data=targets.tolist()))
-        if len(state) < 5 or not reset.service_is_ready():
+        if len(state) < 7 or not reset.service_is_ready():
             return  # sim not up yet
         if phase["reset"] is None:
             phase["reset"] = reset.call_async(ResetWorld.Request(keyframe="stand"))
@@ -96,7 +127,7 @@ def main():
             print("sim reset to 'stand'; policy walking", flush=True)
             return  # next tick reads post-reset state
         targets[leg_idx] = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
-                                       loco.velocity())
+                                       hold.command(loco.velocity(), *state["xy"], state["yaw"]))
         pub.publish(Float64MultiArray(data=targets.tolist()))
         if policy.ticks == READY_AFTER_TICKS:
             if not upright(state["z"], state["quat"]):

@@ -87,7 +87,7 @@ manual/auto arbiter:
 
 ```bash
 C="-f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.operator.yml -f docker-compose.view.yml"
-docker compose $C up -d sim policy loco monitor nav movement control navgui console panel
+docker compose $C up -d sim policy loco monitor depth nav movement control navgui console panel
 docker compose $C --profile check run --rm harness     # scripted check, GUIs not needed
 docker compose $C down
 ```
@@ -115,16 +115,22 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   START ALL. The GUI's Setup rows: do not start Path planning there (compose's `nav` is
   the navigator; two would fight). Its banner reads NOT ACTIVE because it did not start
   the processes itself.
-- **Camera panels.** `ros/camera_feeds.py` republishes the sim camera under the real names
-  (`/camera/color/image_raw`, `/camera/color/camera_info`, 16UC1
-  `/camera/aligned_depth_to_color/image_raw`, `/depth_anything/color_image`, and
-  `/depth_anything/depth_colormap`: MuJoCo's rendered depth buffer, jet 0-5 m, not a
-  Depth Anything estimate). The camera is 82x48 px and arrives at ~5 Hz (10 Hz asked;
-  software GL), so the panels are coarse next to the real 640x480 RealSense.
+- **Camera and depth, as on the real robot.** The sim renders a 640x480 RGB camera at the
+  G1's own head camera mount (Unitree's `d435_joint`, 47.6 deg down) on
+  `/camera/color/image_raw` + `camera_info`. The `depth` service runs the pc's
+  `run_gridmap_and_traversability.py` unchanged (raw mode, remote-camera topic input,
+  Depth Anything V2 metric hypersim vits, weights sha256-checked at build) ->
+  `/depth_anything/points`, `color_image`, `depth_colormap`: the nav GUI's panels and
+  the navigator's cloud. The render's own depth is `/sim/camera/depth`, ground truth only.
+  Measured 2026-12-10, CPU only (no GPU in docker here): camera 2.6 Hz, Depth Anything
+  1.3 s a frame (cloud 0.7 Hz) on 4 pinned cores (`DEPTH_CPUS`, `DEPTH_THREADS`); the
+  real Thor GPU does ~12 Hz. The GUI's Traversability tab (SAM-TP/GENIE) stays off.
+- **Standing still.** Unitree's policy never stops stepping and its steps wander (5.6 m
+  in 3 min at zero command). At zero command `policy_node.PoseHold` steers it back to
+  where it stopped: 1.7 cm in 60 s afterwards (heading still drifts ~0.14 rad/min).
 - **Sim restarts.** The sim publishes `/path_manager/reset_odom_origin` 15 s after it
   starts, so a running navigator re-snaps to the robot's new (0,0) instead of steering to
-  stale goals (seen: it walked in circles). A recreated sim also restarts the policy
-  (`depends_on ... restart: true`); torch runs on 1 thread (it took 400% CPU and the
+  stale goals (seen: it walked in circles). Torch runs on 1 thread (it took 400% CPU and the
   robot fell on a loaded host).
 - **The scripted check drives the robot and replaces the GUI's waypoints.** Run it only
   when nobody is operating.
@@ -138,7 +144,8 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   (the viewer's Ctrl+A) and **Show/hide robot** (key 3). It presses the viewer's keys
   with xdotool; MuJoCo is unchanged.
 - **Closing.** Use `docker compose $C down`, not the windows' close buttons: closing the
-  MuJoCo window stops the sim, and `ros2_control_node` segfaults on the way out (seen twice). Restart with the `up -d` line above.
+  MuJoCo window stops the sim, and `ros2_control_node` segfaults on the way out (seen twice). Restart with the `up -d` line above plus `--force-recreate`: a recreated sim leaves every
+  other container in its old IPC namespace (topics visible, no data).
 - **Joint states.** `/joint_states` (about 430 Hz) and `/odom` come from the sim:
   `docker exec -it mujoco_g1-sim-1 bash -lc 'source /opt/ros/humble/setup.bash; ros2 topic echo /joint_states --field position'`
   (`ros2 topic hz /joint_states` for the rate). Joint names, positions, velocities and efforts

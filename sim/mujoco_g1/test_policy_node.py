@@ -3,7 +3,9 @@ import os
 
 import pytest
 
-from policy_node import command_order, ros_guard
+import math
+
+from policy_node import PoseHold, command_order, ros_guard
 from walk_policy import LEG_JOINTS, gravity_in_body
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,3 +31,13 @@ def test_controller_lists_every_leg_joint_once():
 
 def test_gravity_upright_is_minus_z():
     assert list(gravity_in_body([1, 0, 0, 0])) == [0, 0, -1]
+
+
+def test_pose_hold_passes_commands_through_and_pulls_back_at_zero():
+    h = PoseHold()
+    assert h.command((0.3, 0.0, 0.1), 0, 0, 0) == (0.3, 0.0, 0.1)
+    assert h.command((0, 0, 0), 1.0, 2.0, 0.0) == (0.0, 0.0, 0.0)          # holds here
+    vx, vy, wz = h.command((0, 0, 0), 0.9, 2.0, math.pi / 2)                 # drifted -x, turned left
+    assert vy == pytest.approx(-0.1) and abs(vx) < 1e-9                      # +x world = -y body
+    assert wz == -PoseHold.MAX_W                                             # turn back, clipped
+    assert h.command((0.2, 0, 0), 5, 5, 0) == (0.2, 0, 0) and h.held is None  # new command releases

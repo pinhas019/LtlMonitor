@@ -8,8 +8,8 @@
         camera:                       # = the MJCF camera make_scene.py adds
           policy: streaming
           frame_name: camera_color_optical_frame
-          info_topic: /sim/camera/camera_info
-          image_topic: /sim/camera/color
-          depth_topic: /sim/camera/depth    # 32FC1 metres -> depth_image_proc -> points
+          info_topic: /camera/color/camera_info   # the real head camera's names
+          image_topic: /camera/color/image_raw    # -> the pc's Depth Anything (depth service)
+          depth_topic: /sim/camera/depth          # 32FC1 m, ground truth only
       push:                           # ~/apply_wrench: the harness's shove
         type: "mujoco_ros2_control_plugins/ExternalWrenchPlugin"

@@ -6,7 +6,10 @@ Edits, all on Unitree's file via MjSpec, nothing hand-copied:
     policy expects runs natively inside the sim (no PID kick, no hand-written loop);
   * the training model's leg-joint armature/damping/frictionloss (without them the
     policy falls within ~1 s; found in TRAV-pp-legs sim_scene.py);
-  * a depth camera on torso_link, pitched 40 deg down like the pc's head camera;
+  * an RGB-D camera at the G1's own head camera mount (Unitree URDF d435_joint on
+    torso_link: xyz 0.0576 0.0175 0.4299, pitch 0.8308 rad = 47.6 deg down), 640x480 like
+    the real color stream. Its color is what the pc's Depth Anything sees; its rendered
+    depth is ground truth only (/sim/camera/depth), nothing plans on it;
   * robot geoms -> group 3, which the camera plugin does not render, so the depth cloud
     sees the world, not the robot's own legs;
   * static obstacles from scene.yaml.
@@ -27,8 +30,8 @@ LEG_DEFAULT = [-0.1, 0.0, 0.0, 0.3, -0.2, 0.0] * 2
 UPPER_KP, UPPER_KD = 200.0, 5.0          # waist + arms held at 0
 LEG_ARMATURE, LEG_DAMPING, LEG_FRICTIONLOSS = 0.01, 0.001, 0.1
 ROBOT_GEOM_GROUP = 3                     # mjv_defaultOption draws 0-2 only
-CAMERA = dict(body="torso_link", pos=(0.06, 0.0, 0.45), pitch_deg=40.0,
-              fovy_deg=58.0, resolution=(82, 48))  # 82x48 at fovy 58 = ~87 deg hfov
+CAMERA = dict(body="torso_link", pos=(0.0576235, 0.01753, 0.42987), pitch_deg=47.6,
+              fovy_deg=55.0, resolution=(640, 480))  # D435 color 4:3: ~69 deg hfov
 
 
 def build(src, cfg):

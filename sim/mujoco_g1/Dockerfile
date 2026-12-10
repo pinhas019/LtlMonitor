@@ -39,12 +39,11 @@ RUN cd /opt/g1 && python3 /build/make_scene.py g1.xml /build/scene.yaml /opt/g1/
 FROM base AS sim
 RUN apt-update && apt-get install -y --no-install-recommends \
       ros-humble-mujoco-ros2-control ros-humble-mujoco-ros2-control-plugins \
-      ros-humble-ros2-controllers ros-humble-depth-image-proc ros-humble-topic-tools \
+      ros-humble-ros2-controllers \
       libegl-mesa0 libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=assets /opt/g1 /opt/g1
 COPY ros /app/ros
-RUN python3 /app/ros/camera_feeds.py --selftest
 # Headless: the camera plugin renders through EGL (Mesa, no GPU needed).
 ENV MUJOCO_GL=egl EGL_PLATFORM=surfaceless
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec ros2 launch /app/ros/sim.launch.py"]
@@ -86,3 +85,17 @@ RUN apt-update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 COPY nav /app/nav
 RUN cd /app/nav && python3 -m pytest -q -p no:cacheprovider test_nav_config.py
+
+# The pc's Depth Anything pipeline (run_gridmap_and_traversability.py, mounted :ro at run
+# time) on the sim head camera's color, like the real G1 head camera in topic-input mode.
+FROM nav AS depth
+ARG DA_SHA256=b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545
+RUN pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 torchvision \
+ && mkdir -p /opt/models && curl -fsSL -o /opt/models/depth_anything_v2_metric_hypersim_vits.pth \
+      https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/main/depth_anything_v2_metric_hypersim_vits.pth \
+ && echo "${DA_SHA256}  /opt/models/depth_anything_v2_metric_hypersim_vits.pth" | sha256sum -c - \
+ && python3 -c "import torchvision" \
+ && mkdir -p /opt/ros/humble/install \
+ && echo 'source /opt/ros/humble/setup.bash' > /opt/ros/humble/install/setup.bash
+# ^ the pc's scripts source /opt/ros/humble/install/setup.bash (its images build ROS there;
+#   a symlink fails: setup.bash sources setup.sh from its own directory)
