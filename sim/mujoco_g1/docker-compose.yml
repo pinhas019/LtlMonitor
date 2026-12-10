@@ -46,7 +46,10 @@ services:
     <<: *ros
     build: {context: ., target: policy}
     image: skill-monitor/g1-policy:${TAG:-dev}
-    depends_on: [sim]
+    # restart: a recreated sim starts a fresh policy, which resets it to "stand"; the old
+    # one kept its state and its dead IPC namespace (the robot fell, 2026-12-10).
+    depends_on:
+      sim: {condition: service_started, restart: true}
     # Healthy once it has reset the sim to "stand" and the policy holds it: the monitor
     # must not start on the robot lying where it fell before the policy came up.
     healthcheck:

@@ -44,6 +44,7 @@ RUN apt-update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=assets /opt/g1 /opt/g1
 COPY ros /app/ros
+RUN python3 /app/ros/camera_feeds.py --selftest
 # Headless: the camera plugin renders through EGL (Mesa, no GPU needed).
 ENV MUJOCO_GL=egl EGL_PLATFORM=surfaceless
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec ros2 launch /app/ros/sim.launch.py"]

@@ -3,3 +3,4 @@
 path_manager:
   cmd_vel_topic: "/trav/cmd_vel"   # control_layer's AUTO input; it owns /cmd_vel
   default_mode_on_start: 0         # MANUAL until the console's AUTO
+  color_camera_info_topic: "/camera/color/camera_info"   # camera_feeds.py; the GUI projects the path onto the image

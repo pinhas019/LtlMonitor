@@ -114,8 +114,20 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   `sudo docker` with `trav` images this PC does not have; compose runs those parts) and
   START ALL. The GUI's Setup rows: do not start Path planning there (compose's `nav` is
   the navigator; two would fight). Its banner reads NOT ACTIVE because it did not start
-  the processes itself. Its camera panels wait for `/depth_anything/color_image`, which
-  the sim does not publish (the cloud is `/depth_anything/points`).
+  the processes itself.
+- **Camera panels.** `ros/camera_feeds.py` republishes the sim camera under the real names
+  (`/camera/color/image_raw`, `/camera/color/camera_info`, 16UC1
+  `/camera/aligned_depth_to_color/image_raw`, `/depth_anything/color_image`, and
+  `/depth_anything/depth_colormap`: MuJoCo's rendered depth buffer, jet 0-5 m, not a
+  Depth Anything estimate). The camera is 82x48 px and arrives at ~5 Hz (10 Hz asked;
+  software GL), so the panels are coarse next to the real 640x480 RealSense.
+- **Sim restarts.** The sim publishes `/path_manager/reset_odom_origin` 15 s after it
+  starts, so a running navigator re-snaps to the robot's new (0,0) instead of steering to
+  stale goals (seen: it walked in circles). A recreated sim also restarts the policy
+  (`depends_on ... restart: true`); torch runs on 1 thread (it took 400% CPU and the
+  robot fell on a loaded host).
+- **The scripted check drives the robot and replaces the GUI's waypoints.** Run it only
+  when nobody is operating.
   Pressing START ALL or a console row anyway prints these errors, which are expected and harmless:
   `sudo: you do not exist in the passwd database`, `the image trav:curobo is not on this
   machine`, `mkdir: cannot create directory '/awesome-humanoid/pc/local': Read-only file
@@ -133,7 +145,9 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   are in the order of the message's `name` field.
 - **Results.** The scripted check (`nav/operator_check.py`: the console's packets via
   `network_layer.encode_cmd`, the GUI's waypoint message, AUTO, MANUAL) PASSed 1/1:
-  2.26 m in MANUAL, both waypoints in 10 s in AUTO, no fall. Both windows opened (1 run). Starting
+  2.26 m in MANUAL, both waypoints in 10 s in AUTO, no fall. With the end-point and
+  path-length asserts (2026-12-10, GUIs up): PASS 1/1, walked 2.88 m for a 2.5 m route, ended
+  0.20 m from the last waypoint. Both windows opened (1 run). Starting
   everything with the viewer at once, the policy once saw the robot fall within 2 s of
   its reset and refused to mark ready; `up -d` again restarted it and it stood.
 
