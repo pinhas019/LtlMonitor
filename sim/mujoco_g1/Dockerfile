@@ -48,6 +48,14 @@ COPY ros /app/ros
 ENV MUJOCO_GL=egl EGL_PLATFORM=surfaceless
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec ros2 launch /app/ros/sim.launch.py"]
 
+# Viewer panel (Fit / show robot) beside the MuJoCo window; docker-compose.view.yml.
+FROM base AS panel
+RUN apt-update && apt-get install -y --no-install-recommends python3-tk xdotool \
+    && rm -rf /var/lib/apt/lists/*
+COPY viewer_panel.py /app/
+RUN python3 /app/viewer_panel.py --selftest
+CMD ["python3", "/app/viewer_panel.py"]
+
 FROM base AS policy
 ARG MUJOCO_VERSION
 ARG UNITREE_SDK_SHA
