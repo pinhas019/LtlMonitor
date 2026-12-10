@@ -1,0 +1,23 @@
+# GPU overlay (needs nvidia-container-toolkit on the host): the head camera renders on the
+# GPU (EGL through the NVIDIA driver) and Depth Anything runs on CUDA, so the sim's
+# 500 Hz control loop keeps its CPU. Add `-f docker-compose.gpu.yml` to every command.
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices: [{driver: nvidia, count: all, capabilities: [gpu, graphics, compute, utility]}]
+
+services:
+  sim:
+    <<: *gpu
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all
+      __EGL_VENDOR_LIBRARY_FILENAMES: /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+
+  depth:
+    <<: *gpu
+    build: {args: {TORCH_INDEX: cu126}}
+    image: skill-monitor/g1-depth-gpu:${TAG:-dev}
+    cpuset: "${DEPTH_CPUS:-0-11}"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all

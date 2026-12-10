@@ -44,7 +44,8 @@ RUN apt-update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=assets /opt/g1 /opt/g1
 COPY ros /app/ros
-# Headless: the camera plugin renders through EGL (Mesa, no GPU needed).
+# Headless: the camera plugin renders through EGL: Mesa (CPU), or the NVIDIA driver
+# under docker-compose.gpu.yml.
 ENV MUJOCO_GL=egl EGL_PLATFORM=surfaceless
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec ros2 launch /app/ros/sim.launch.py"]
 
@@ -90,7 +91,9 @@ RUN cd /app/nav && python3 -m pytest -q -p no:cacheprovider test_nav_config.py
 # time) on the sim head camera's color, like the real G1 head camera in topic-input mode.
 FROM nav AS depth
 ARG DA_SHA256=b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545
-RUN pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 torchvision \
+# cpu by default; docker-compose.gpu.yml builds cu126 (the script picks cuda when present)
+ARG TORCH_INDEX=cpu
+RUN pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/${TORCH_INDEX} "torch==2.14.1+${TORCH_INDEX}" "torchvision==0.29.1+${TORCH_INDEX}" \
  && mkdir -p /opt/models && curl -fsSL -o /opt/models/depth_anything_v2_metric_hypersim_vits.pth \
       https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/main/depth_anything_v2_metric_hypersim_vits.pth \
  && echo "${DA_SHA256}  /opt/models/depth_anything_v2_metric_hypersim_vits.pth" | sha256sum -c - \

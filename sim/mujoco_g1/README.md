@@ -125,6 +125,12 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   Measured 2026-12-10, CPU only (no GPU in docker here): camera 2.6 Hz, Depth Anything
   1.3 s a frame (cloud 0.7 Hz) on 4 pinned cores (`DEPTH_CPUS`, `DEPTH_THREADS`); the
   real Thor GPU does ~12 Hz. The GUI's Traversability tab (SAM-TP/GENIE) stays off.
+  On CPU the robot fell in AUTO (load 21 on 12 cores, 295 control-loop overruns in 5 min).
+- **GPU (`docker-compose.gpu.yml`).** Needs `nvidia-container-toolkit` on the host. Add
+  `-f docker-compose.gpu.yml` to every compose command: the sim renders the camera through
+  the NVIDIA EGL driver and `depth` runs a CUDA torch build (`TORCH_INDEX=cu126`, image
+  `g1-depth-gpu`, 9.4 GB; the pc's script picks cuda by itself). Without the overlay the
+  stack stays CPU-only. GPU rates: not measured yet.
 - **Standing still.** Unitree's policy never stops stepping and its steps wander (5.6 m
   in 3 min at zero command). At zero command `policy_node.PoseHold` steers it back to
   where it stopped: 1.7 cm in 60 s afterwards (heading still drifts ~0.14 rad/min).
