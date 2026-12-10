@@ -29,6 +29,9 @@ def upright(z, q_wxyz):
 
 class WalkPolicy:
     def __init__(self, path):
+        # One thread: the net is a small MLP; torch's default pool spun 4 cores at 400%
+        # and starved the sim on a loaded host (the robot fell, 2026-12-10).
+        torch.set_num_threads(1)
         self.net = torch.jit.load(path, map_location="cpu")
         self.action = np.zeros(12)
         self.ticks = 0
