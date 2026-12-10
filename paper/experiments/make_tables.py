@@ -119,6 +119,12 @@ def main():
     ties = sum(r["cause"] == "sensors_silent" and r["cause"] in STRICT.get(r["label_reason"], ())
                and json.loads(r["faults"]).get("camera_silent") == float(r["t_detect"])
                for r in rows)
+    # The other exact agreements: Reach's 250-tick bound is the 25 s horizon itself.
+    reach = [r for r in rows if r["cause"] == "phase:Reach:timeout"
+             and r["cause"] in STRICT.get(r["label_reason"], ())]
+    assert all(float(r["t_detect"]) == HORIZON_S for r in reach), "a Reach timeout before 25 s"
+    strict_reach = len(reach)
+    assert ties + strict_reach == strict, "exact agreements other than ties and Reach: say so"
     # Silence is seen after the recording ends: lag over every silent cause.
     lag = [float(r["t_detect"]) - float(r["label_seconds"]) for r in rows if r["cause"] in SILENT]
     ticks = {r["episode"]: r for r in csv.DictReader(open(TICKS, encoding="utf-8"))}
@@ -209,6 +215,7 @@ def main():
         f"\\newcommand{{\\lagSilentMin}}{{{min(lag):.1f}}}",
         f"\\newcommand{{\\lagSilentMax}}{{{max(lag):.1f}}}",
         f"\\newcommand{{\\nStrictTies}}{{{ties}}}",
+        f"\\newcommand{{\\nStrictReach}}{{{strict_reach}}}",
         f"\\newcommand{{\\nBaseTwo}}{{{base2}}}",
         f"\\newcommand{{\\nBeyondBaseTwo}}{{{caught - base2}}}",
         f"\\newcommand{{\\nFallRegrasp}}{{{len(regrasp)}}}",

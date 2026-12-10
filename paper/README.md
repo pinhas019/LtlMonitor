@@ -50,3 +50,8 @@ python3 paper/experiments/make_tables.py
 - Bib pass 1 (164c4b4): Ogma/Copilot cited and the novelty claim narrowed to derived keys + load-time contract + staleness as an AP; added LTLf, NL-to-LTL translators, safety chip, AHA, LSTM-VAE, FINO-Net; learned-policy detector claims matched to their abstracts; author lists and venues filled.
 - Bib pass 2 (868bda3): every DOI checked by script against Crossref; FAIL-Detect and SAFE DOIs; FINO-Net trained on labelled failures; STL concedes timed logics express phase bounds.
 - Bib pass 3 (03b1b0d): STL equivalence conditional on the adapter's folded observations; safety chip separated from planner-serving monitors; Lang2LTL wording per its abstract; `meyer1992dbc` dropped (uncited); Khalastchi dated 2019 (print year).
+
+## Adversarial review loop, round 3 (2026-12-10, for the supervisor)
+
+- `\todo{}` now renders as red **[TBD: ...]**; each TBD names the plan item (P1..P9) in `RAL_PLAN.md` that fills it.
+- Pass 1: TBDs added where gaps were unmarked (late-sample policy, generated-spec repeats, held-out data, single silent sensor, real-G1 contact forces); engineering notes rewritten for a reader. Exact agreement (28) disclosed as 14 tie-breaks + 14 Reach timeouts that fire at the 25 s horizon, so it carries no diagnostic information (script asserts both). Wording: baseline + ablation; description names the contact groups; finite-trace rationale cited once in Formal Model; adapter extractors the grasp case uses. `RAL_PLAN.md` written (RA-L rules fetched 2026-12-10: 6 pages incl. references + 2 paid, double-anonymous, keywords on the list; success streams not on this PC).

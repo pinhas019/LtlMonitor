@@ -13,7 +13,7 @@
 \usepackage[hidelinks]{hyperref}
 
 \colorlet{tc}{red}\colorlet{TC}{red} % both cases: running heads are uppercased
-\newcommand{\todo}[1]{\textcolor{tc}{[TODO: #1]}}
+\newcommand{\todo}[1]{\textcolor{tc}{\textbf{[TBD:} #1\textbf{]}}} % not yet done: everything in red
 \newcommand{\sys}{\textsc{SkillMon}} % working name
 \input{tables/e2_numbers}
 
@@ -22,7 +22,7 @@
 \title{Monitoring Humanoid Skills from the Outside:\\
 Skill-Agnostic Runtime Verification and Failure Detection over Topic Data}
 
-\author{\todo{authors and affiliations}%
+\author{\todo{authors; withheld for double-anonymous review (P9)}%
 \thanks{Manuscript received \todo{date}. This paper was recommended for publication by \todo{editor}.}}
 
 \markboth{IEEE Robotics and Automation Letters. Preprint version. \todo{month year}}%
@@ -52,14 +52,13 @@ the recording plus the spec's own end-of-episode check (the hand presses on noth
 the cause and its time. For \nFallLost{} of the \nFalls{} bottle falls it reports the
 grasp going away \leadLostMin--\leadLostMax\,s before the episode ends. All \nRejectsPassed{} episodes rejected by a
 human only for looking unrealistic on video pass the spec. With failed episodes only, no
-false-alarm rate is reported yet. \todo{one sentence on successes and precision once the 93 successful
-episodes are evaluated; one sentence on the real-robot deployment.}
+false-alarm rate is reported yet. \todo{false-alarm rate and precision on the 93 successful episodes (P1); a real-robot result (P5).}
 \end{abstract}
 
 \begin{IEEEkeywords}
 Humanoid robot systems, failure detection and recovery, formal methods in robotics and
 automation, software architecture for robotic and automation.
-\todo{check each keyword against the current RA-L keyword list.}
+\todo{all five are on the RA-L list (checked 2026-12-10); final choice and order (P9).}
 \end{IEEEkeywords}
 
 % =========================================================================
@@ -100,11 +99,10 @@ description. The engine between them is meant to stay the same across robots and
       silence is an observable, and named failure modes that report a cause and a detection
       time (Sec.~\ref{sec:formal}).
 \item An offline failure-detection evaluation on \nEpisodes{} recorded humanoid grasp
-      episodes over raw sensor topics only, with two trivial baselines, exact and lenient
+      episodes over raw sensor topics only, with a trivial baseline and an ablation, exact and lenient
       cause agreement, and an analysis of the failures this spec does not catch
       (Sec.~\ref{sec:eval}).
-      \todo{E1, other skills and embodiments with the engine unchanged, would be a further
-      contribution once run; it is not claimed here.}
+      \todo{E1: other skills and robots with the engine unchanged (P3). Not claimed until run.}
 \end{enumerate}
 
 % =========================================================================
@@ -228,7 +226,7 @@ produces the same trace at any speed. Stamps \emph{do} matter (that is how silen
 detected); the wall-clock rate of the replay does not. On a live graph a sample can arrive
 after its window has closed; the live evaluator folds on its own wall-clock timer
 (Sec.~\ref{sec:arch}), its late-sample policy is open, and the determinism claim is made
-for stamp-ordered replay only.
+for stamp-ordered replay only. \todo{late-sample policy for the live evaluator (P7).}
 
 \noindent\textbf{Atomic propositions.} An AP $p$ is a rule
 $p(o_k) = \llbracket e_p \rrbracket_{o_k}$, where $e_p$ is a side-effect-free expression over
@@ -240,8 +238,7 @@ Spot~\cite{duretlutz2022spot} into a deterministic, complete, state-based B\"uch
 $\mathcal{A}_\varphi$, so the specs stay in a fragment that has one ($\mathbf{FG}\,p$ has
 none): failure modes are safety formulas $\mathbf{G}\,\psi$ with $\psi$ propositional, and
 \emph{goal formulas} are guarantee (co-safety) formulas such as $\mathbf{F}\,p$. The engine
-does not yet enforce the fragment. \todo{the loader asks Spot for determinism but does not
-yet reject a non-deterministic result; add the check.} After the prefix $\sigma_{0..k}$ the
+does not yet enforce the fragment. \todo{reject a non-deterministic automaton and enforce the fragment at load (P7).} After the prefix $\sigma_{0..k}$ the
 monitor for $\varphi$ is \textsc{Violated} when $\mathcal{A}_\varphi$ is in a rejecting sink:
 a non-accepting state whose only edge is a self-loop on \emph{true}. A sink has an empty
 language, so every continuation of the prefix violates $\varphi$ (the ``bad prefix'' verdict
@@ -255,7 +252,7 @@ with a $\psi$ self-loop and a sink entered on $\neg\psi$, so the monitor is
 verdict. We keep infinite-trace automata although a skill has a fixed horizon, because the
 same monitor runs live, where it does not know when the episode will end; the horizon is
 handled separately, by a terminal predicate (below), rather than by a finite-trace
-semantics.
+semantics~\cite{degiacomo2013ltlf}.
 
 \noindent\textbf{Execution phases.} A spec may also list phases $\phi_1,\dots,\phi_n$, each
 with an enter condition, an invariant, a progress condition, an exit condition (all
@@ -285,10 +282,10 @@ The spec format also holds goal formulas; they are monitored and displayed but d
 affect any verdict here. In the case study every failure mode is $\mathbf{G}\,\psi$ with
 $\psi$ propositional, so a per-tick check would give the same failure-mode verdicts; the
 only temporal memory that decides a verdict is the phase machine's. The automata are
-exercised but not needed by this case study. \todo{a property with real temporal structure (the
-latch $\mathbf{G}(\mathit{held\_high} \rightarrow \mathbf{G}\,\mathit{lifted})$, once the
-camera observes the bottle) to show where they are.} \todo{intervention ladder
-CONTINUE $<$ WARN $<$ SLOW $<$ REPLAN $<$ HALT $<$ ABORT; shadow mode in this paper.}
+exercised but not needed by this case study. \todo{a property whose verdict needs the automaton: \textsc{Hold}'s check as LTL, cross-checked
+against the phase machine, and the latch $\mathbf{G}(\mathit{held\_high} \rightarrow
+\mathbf{G}\,\mathit{lifted})$ once the camera sees the bottle (P8).} \todo{how a verdict maps to an intervention (warn, slow, halt) is designed but not evaluated;
+the monitor runs in shadow mode here.}
 
 % =========================================================================
 \section{Architecture}\label{sec:arch}
@@ -328,7 +325,8 @@ means and what must never happen.
 
 \noindent\textbf{Adapter.} A JSON descriptor maps topic fields to declared keys through field
 paths and a small library of named extractors (array index, count above a threshold, tilt
-from a pose quaternion, change since the first sample). Anything that needs real arithmetic is a
+from a pose quaternion, change since the first sample); the grasp adapter uses field paths,
+a count above a threshold, and \texttt{min}/\texttt{max} folds. Anything that needs real arithmetic is a
 named function rather than more JSON. The descriptor is validated on load: a step that
 writes an undeclared key, an unknown fold policy or a mistyped argument is an error, not a
 silent default.
@@ -341,7 +339,8 @@ evaluator never reads a spec, which is what is meant to let one engine image ser
 different robots. In the current services the evaluator folds the adapter's window on its
 own wall-clock timer at the adapter's tick rate rather than on the clock's ticks, so the
 stamp-based windows of Sec.~\ref{sec:formal} hold only in the replay path below.
-\todo{evaluator consumes the clock's ticks. Tier-1 on robot / tier-2 on server; overhead E4.}
+\todo{the evaluator consuming the clock's ticks, a late-sample policy (P7) and the overhead on
+the robot computer (P5).}
 
 \noindent\textbf{Offline replay.} A recorded episode is a sequence of records on the
 topics the scheme declares (the recording's other fields are withheld), each stamped with the simulator's \texttt{sim\_time} (camera
@@ -350,7 +349,7 @@ feed them in stamp order, in one process, through the same adapter, rule and aut
 classes the live services import. Since the trace depends only on the stamps, replay
 speed cannot change the verdict; transport delay and jitter on a live ROS graph are not
 modelled. One episode has been played once through the services on a live ROS graph;
-\todo{play all episodes through the services and compare verdicts with the replay.}
+\todo{all episodes played through the services, verdicts compared with the replay (P5).}
 
 % =========================================================================
 \section{Case Study: Humanoid Bottle Grasp}\label{sec:case}
@@ -367,8 +366,8 @@ rest of the record (the bottle's simulated pose, the controller's mode, the age 
 policy's last action) is withheld: a real G1 has no topic for the first, and the other two
 are the stack's own account of itself.
 
-\noindent\textbf{Description.} Success means the bottle is grasped (at least two contact
-groups above 0.3\,N), lifted at least 10\,cm, and still held so at the end of the 25\,s
+\noindent\textbf{Description.} Success means the bottle is grasped (thumb and finger, or
+palm and two fingers, above 0.3\,N), lifted at least 10\,cm, and still held so at the end of the 25\,s
 episode. It must never be knocked over, pushed off its spot, or let go in the air. The robot
 must stay upright, and the stack must keep publishing.
 
@@ -408,8 +407,8 @@ from the harness's automatic test, which reads simulator state (thumb and finger
 and two fingers, pressing above 0.3\,N, and the bottle's simulated lift, both in the final
 second), plus a human video review
 that rejected 7 automatically successful episodes as glitching. The monitor never sees the
-labels. Raw streams are currently available for the 129 failed episodes. \todo{evaluate the
-93 successes: false alarms and precision.}
+labels. Raw streams are currently available for the 129 failed episodes. \todo{their streams are not on the evaluation machine; the spec is to be frozen before they
+are evaluated, once (P1).}
 
 \noindent\textbf{E2 -- Detection and diagnosis.} Table~\ref{tab:confusion} cross-tabulates the
 dataset's failure reason with the first fault the monitor reports. \sys{} flags
@@ -426,7 +425,7 @@ spec's own $\tau^+$ (``ended early, or no grasp at 25\,s'') flags \nBaseTwo{}, a
 among the monitor's; the monitor flags \nBeyondBaseTwo{} more, an episode that lost its
 grasp and had it back by 25\,s. On this data, then, detection comes almost
 entirely from the end of the recording and the contact count at the horizon. The
-\nSilent{} episodes whose cause is a silent stream are the first rule plus the freshness
+\nSilent{} episodes whose cause is a silent stream are the ended-early baseline plus the freshness
 window: each is flagged \lagSilentMin--\lagSilentMax\,s after the end of its recording,
 under the 1\,s window because the camera's last frame precedes the last state record by
 up to a frame period.
@@ -454,7 +453,9 @@ map the cause must name the labelled event itself (\input{tables/e2_strict}\unsk
 \nStrict{}/\nEpisodes{}. This map was rewritten for the raw-topic spec after its causes
 had been seen. \nStrictTies{} of the \nStrict{} are stopped stacks where both silences
 fell on the same tick and the tie went to \texttt{sensors\_silent}: a tie-break, not a
-diagnosis. No cause can name a fall, because no rule sees the bottle. Under
+diagnosis. The other \nStrictReach{} are \texttt{phase:Reach:timeout}, whose 250-tick bound
+equals the 25\,s horizon, so each fires at 25.0\,s: the end-of-episode check under another
+name. Exact agreement therefore carries no diagnostic information on this data. No cause can name a fall, because no rule sees the bottle. Under
 the \emph{lenient} map a symptom also counts (a fall seen as a lost grasp, a stopped
 controller seen as a silent camera, a time limit seen as a grasp lost before the end):
 \nAgree{}/\nEpisodes{}, which counts the \nFallRegrasp{} early slips as falls. Both maps were written after the label counts had been seen. Of
@@ -466,8 +467,7 @@ received just before it, so its last stamp is never newer: the camera goes stale
 \leadStoppedCamera{} and at the same tick in the rest, where the tie is reported as
 \texttt{sensors\_silent}. Which silence is reported first
 is therefore set by sample timing and by how frames are stamped, not by the cause.
-\todo{report a stopped stack as one cause with its first silent source, rather than racing
-two modes.} All times are simulation time, which is what the labels use; wall time drifts
+\todo{report a stopped stack as one cause, with its first silent source as detail (P7).} All times are simulation time, which is what the labels use; wall time drifts
 from it by up to 4\,s in these recordings.
 
 \begin{table}[t]
@@ -503,17 +503,18 @@ where the hand-written spec flagged a slip that came back, and in the rest by at
 \sonLaterRestMax\,s, where it waits for the last contact to go or sees the fall only
 through silence. This is one run of one model, on a description that already states its
 thresholds and an adapter whose keys already count contact groups, so it shows that
-generation is possible here, not that it is reliable.
+generation is possible here, not that it is reliable. \todo{repeated runs and a second
+model (P6).}
 
-\noindent\textbf{E1 -- Same engine, other skills.} \todo{navigation spec on the real G1 and on
-MuJoCo/Isaac adapters; engine and image unchanged.}
+\noindent\textbf{E1 -- Same engine, other skills.} \todo{not run. A navigation spec on the real G1 and on a MuJoCo or Isaac adapter, with the
+engine and its image unchanged (P3).}
 
-\noindent\textbf{E3 -- The image channel.} \todo{the camera APs over the head camera: the
-bottle's falls, pushes and lift, and whether the \nRejects{} rejects are flagged without new
-false alarms.}
+\noindent\textbf{E3 -- The image channel.} \todo{not run. The declared camera APs evaluated on the head camera: falls, pushes and lifts
+named as causes, and whether the \nRejects{} rejects are flagged without new false alarms
+(P2).}
 
-\noindent\textbf{E4 -- Overhead.} \todo{per-tick latency and CPU of evaluator + monitor on the
-robot computer.}
+\noindent\textbf{E4 -- Overhead.} \todo{not measured. Per-tick latency and CPU of evaluator and monitor on the robot computer
+(P5).}
 
 % =========================================================================
 \section{Limitations}\label{sec:limits}
@@ -527,12 +528,13 @@ the monitor saw. Camera frames carry a borrowed stamp, which decides which silen
 reported first. The description, written from the dataset's documentation, uses the harness's
 contact threshold, though it counts groups where the harness identifies them, so $\tau^+$ is not independent of the
 labels. Contact forces and odometry are themselves simulated sensors here; whether the
-real G1's hands publish comparable contact forces is open. The five proprioceptive topics share one recording's stamps, so a single sensor
-going quiet is never tested. The case-study spec is temporally shallow (Sec.~\ref{sec:formal}), so this
+real G1's hands publish comparable contact forces is open. \todo{check on the robot (P3, P5).} The five proprioceptive topics share one recording's stamps, so a single sensor
+going quiet is never tested. \todo{a single silent sensor (P6).} The case-study spec is temporally shallow (Sec.~\ref{sec:formal}), so this
 evaluation does not yet show what the automata add over per-tick rules. The monitor runs in
 shadow mode: it reports, it does not intervene. The spec's author had seen the label counts
 and signal ranges before writing it, and changed one rule (the first-message freshness
-window) after the first run. There is no held-out split, so the numbers are optimistic.
+window) after the first run. There is no held-out split, so the numbers are optimistic. \todo{fresh episodes recorded
+after the spec is frozen (P1, P6).}
 Whether the thresholds (0.3\,N contact, 0.5\,m pelvis height, 1\,s freshness) transfer to
 the real robot is open.
 
@@ -545,7 +547,7 @@ its value on this data is the cause and its time: for \nFallLost{} of \nFalls{} 
 falls, the grasp going away before the episode ends. Of its \nMissed{} misses, \nRejects{} are
 episodes the description gives it no rule for and one is a labelling conflict. Naming a
 fall waits for the camera to observe the bottle; the false-alarm rate waits for the raw
-streams of the 93 successful episodes. \todo{close with real-robot result.}
+streams of the 93 successful episodes. \todo{real-robot result (P5).}
 
 \bibliographystyle{ieeetr} % draft: IEEEtran.bst is not in texlive-medium; use it for submission
 \bibliography{references}
