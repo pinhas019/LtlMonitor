@@ -107,31 +107,26 @@ description. The engine between them is meant to stay the same across robots and
 \section{Related Work}
 
 \noindent\textbf{Runtime verification.} LTL monitoring over finite prefixes is well
-understood: safety properties are refuted by finite bad prefixes~\cite{kupferman2001safety},
-and three-valued semantics separate refuted, satisfied and open
-prefixes~\cite{bauer2011ltl}; tools differ mainly in specification language and target
-(see~\cite{leucker2009brief,falcone2021taxonomy}, and~\cite{luckcuck2019survey} for
-autonomous robots). Stream-based monitors such as RTLola~\cite{baumeister2020rtlola} and
-R2U2~\cite{reinbacher2014r2u2} target avionics with real-time guarantees. For ROS,
-ROSRV~\cite{huang2014rosrv} interposes on the message bus, and
-ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2,paltrinieri2026rosaction}
+understood~\cite{kupferman2001safety,bauer2011ltl,bauer2010comparing}; tools differ mainly in
+specification language and target (see~\cite{leucker2009brief,falcone2021taxonomy},
+and~\cite{luckcuck2019survey} for autonomous robots). Stream-based monitors such as
+RTLola~\cite{baumeister2020rtlola} and R2U2~\cite{reinbacher2014r2u2} target avionics with
+real-time guarantees. For ROS, ROSRV~\cite{huang2014rosrv} interposes on the message bus,
+and ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2,paltrinieri2026rosaction}
 separates the oracle from the ROS instrumentation, configured per topic, service or
-action. NASA's
-Ogma~\cite{perez2022ogma} turns structured requirements into Copilot~\cite{pike2010copilot}
-monitors, and its preliminary ROS~2 back end~\cite{nasa2026ogma} binds each monitored
-variable to a topic through a variable database, so keeping the property apart from its
-binding to topics is not new. What \sys{} adds is narrower. Its per-robot adapter derives
-the keys (per-tick folds, counts above a threshold, freshness flags) so that the per-skill
-spec names only keys, where Copilot computes derived streams inside the specification;
-the contract between the two is checked on load. \todo{so far the split is exercised on one robot and one skill (E1).} Its clock steps the monitor every
-$\Delta$ whether or not a message arrived, so a stack that stops publishing violates a
-property of the spec, whereas Ogma's generated ROS~2 monitor steps on each incoming
-message (periodic stream monitors such as RTLola can express the same, and a rate
-watchdog detects silence outside the property). And its verdicts are named failure modes
-and phase faults with a detection time. The episode verdict is decided on a finite trace,
-but with infinite-trace automata and a terminal predicate rather than LTL on finite
-traces~\cite{degiacomo2013ltlf} (Sec.~\ref{sec:formal}; see~\cite{bauer2010comparing} for
-finite-prefix semantics).
+action. NASA's Ogma~\cite{perez2022ogma} turns structured requirements into
+Copilot~\cite{pike2010copilot} monitors, and its preliminary ROS~2 back
+end~\cite{nasa2026ogma} binds each monitored variable to a topic through a variable
+database, so keeping the property apart from its binding to topics is not new. What
+\sys{} adds is narrower. Its per-robot adapter derives the keys (per-tick folds, counts
+above a threshold, freshness flags), so the per-skill spec names only keys, and the
+contract between the two is checked on load. \todo{so far the split is exercised on one
+robot and one skill (E1, P3).} Its clock steps the monitor every $\Delta$ whether or not a
+message arrived, so a stack that stops publishing violates a property of the spec,
+whereas Ogma's generated ROS~2 monitor steps on each incoming message (periodic stream
+monitors such as RTLola can express the same, and a rate watchdog detects silence outside
+the property). And its verdicts are named failure modes and phase faults with a detection
+time.
 
 \noindent\textbf{Signal temporal logic.} STL~\cite{maler2004stl} monitors real-valued
 signals, with a robustness margin~\cite{fainekos2009robustness} where our verdict is
@@ -155,51 +150,47 @@ assume access to the system's architecture or code; \sys{} assumes only its topi
 \noindent\textbf{Execution monitoring and fault diagnosis.} Execution
 monitoring~\cite{pettersson2005survey} and fault detection and diagnosis in robotic
 systems~\cite{khalastchi2018fdd} mostly flag a component that deviates from its nominal
-behaviour. \sys{}'s rules instead describe the skill's observable outcome, written from a
-description, so it reports a lost grasp even when every component behaves nominally. Its
-grasp rule is a contact count, the crudest form of the slip and grasp-loss detection that
-tactile sensing makes possible~\cite{romeo2020slip}; its
-only component-level rules are that each sensor keeps publishing. Spec-free multimodal
-detectors learn from recorded executions: an LSTM variational autoencoder flags
-anomalous executions by reconstruction~\cite{park2018lstmvae}, and FINO-Net, trained on
-labelled failures, fuses RGB, depth and audio to detect and classify manipulation
-failures~\cite{inceoglu2021finonet}. They need recorded executions, and FINO-Net names a
-cause only among the classes it was trained on.
+behaviour. \sys{}'s rules instead describe the skill's observable outcome, so it reports a
+lost grasp even when every component behaves nominally; its only component-level rules
+are that each sensor keeps publishing. Its grasp rule merely counts contact groups, far
+short of the slip detection tactile sensing supports~\cite{romeo2020slip}. Spec-free
+detectors learn nominal or failed executions from data instead: an LSTM variational
+autoencoder flags anomalous executions by reconstruction~\cite{park2018lstmvae};
+FINO-Net, trained on labelled failures, fuses RGB, depth and audio to classify
+manipulation failures~\cite{inceoglu2021finonet}; and AESOP~\cite{sinha2024aesop} flags
+observations unlike previously recorded nominal ones in a language model's embedding
+space, then has a slower generative model choose a fallback plan. All need recorded
+executions, and FINO-Net names a cause only among the classes it was trained on.
 
 \noindent\textbf{Specifications and monitors from language.} Language models translate
 natural language into temporal
 logic~\cite{cosler2023nl2spec,fuggitti2023nl2ltl,chen2023nl2tl,liu2023lang2ltl}. Closer to
 robot execution, the safety chip of~\cite{yang2024safetychip} encodes natural-language
-constraints as LTL and prunes an LLM agent's unsafe actions before they run, while
-DoReMi~\cite{guo2023doremi} and Code-as-Monitor~\cite{zhou2025cam} have a (vision-)language
-model write constraints or checking code that a vision-language model evaluates on camera
-images during execution, and a planner acts on a violation. In \sys{} an AP is a rule over
-the adapter's keys, checked on load, whether the spec is written by hand or, as for the
-second spec of Sec.~\ref{sec:eval}, by a language model. The grasp spec also declares four
-camera APs worded for a vision-language model, which are not yet evaluated; once they are,
-the contrast with DoReMi and Code-as-Monitor narrows to the load-time contract and the
-clocked semantics. \todo{revisit this contrast after E3.}
+constraints as LTL and prunes an LLM agent's unsafe actions before they run.
+DoReMi~\cite{guo2023doremi} has a language model emit constraints that a vision-language
+model checks on camera images during execution, and Code-as-Monitor~\cite{zhou2025cam}
+has a vision-language model generate code that evaluates spatio-temporal constraints; in
+both, a planner acts on a violation. In \sys{} an AP is a rule over the adapter's keys,
+checked on load, whether the spec is written by hand or, as for the second spec of
+Sec.~\ref{sec:eval}, by a language model. The grasp spec also declares four camera APs
+worded for a vision-language model, not yet evaluated; once they are, the contrast with
+DoReMi and Code-as-Monitor narrows to the load-time contract and the clocked semantics.
+\todo{revisit this contrast after E3 (P2).}
 
 \noindent\textbf{Failure detection for learned policies.} Detectors for learned policies
-score failure from the policy's own signals: Sentinel~\cite{agia2024sentinel} separates
-erratic failures, found by the temporal inconsistency of a generative policy's action
-samples, from task-progression failures, found by a vision-language model;
-FAIL-Detect~\cite{xu2025faildetect} distils the policy's inputs and outputs into scores
-learned from successful data alone and thresholds them with conformal prediction; and
-SAFE~\cite{gu2025safe} learns from a VLA's internal features, trained on successful and
-failed rollouts. They are task-general and need no hand-written spec, but Sentinel must be
-able to sample the policy's actions and SAFE must read its features; FAIL-Detect's inputs
-and outputs are observable, so it is the closest to black-box. These three report a score
-or a broad failure category rather than a task-specific cause. REFLECT~\cite{liu2023reflect}
-and AHA~\cite{duan2025aha} instead explain a failure in language, from a summary of
-multisensory data or with a vision-language model fine-tuned on generated failure
-trajectories. AESOP~\cite{sinha2024aesop} classifies observations as anomalous in a
-language model's embedding space and then has a slower generative model choose a fallback
-plan. \sys{} needs neither the policy nor training rollouts, at the price of a
-spec, although the spec evaluated here was written by an author who had seen the data
+score failure from the policy's own signals. Sentinel~\cite{agia2024sentinel} combines the
+temporal inconsistency of a generative policy's sampled actions with a vision-language
+model's check of task progress; FAIL-Detect~\cite{xu2025faildetect} learns scores of the
+policy's inputs and outputs from successful data and thresholds them with conformal
+prediction; SAFE~\cite{gu2025safe} learns from a VLA's internal features. Sentinel must
+sample the policy and SAFE must read its features, while FAIL-Detect's inputs and outputs
+are observable, making it the closest to black-box; all three return a score or a broad
+failure category. REFLECT~\cite{liu2023reflect} and AHA~\cite{duan2025aha} instead explain
+a failure in language. \sys{} needs neither the policy nor training rollouts, at the price
+of a spec, although the spec evaluated here was written by an author who had seen the data
 (Sec.~\ref{sec:limits}); its causes are the failure modes and phase faults the spec names.
 \todo{no detector of this family has been run on the same episodes; a FAIL-Detect-style
-score over the observable topics is the comparison a reviewer will ask for.}
+score over the observable topics is the comparison a reviewer will ask for (P4).}
 
 Reactive synthesis from temporal logic~\cite{kressgazit2018synthesis} goes the other way,
 building controllers correct by design; we only observe one we did not build.
