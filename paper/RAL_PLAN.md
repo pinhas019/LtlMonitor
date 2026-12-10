@@ -1,7 +1,11 @@
 # Plan: from this draft to an RA-L submission
 
-Draft: `paper/main.pdf` (branch `paper/ral-draft`). Everything in red **[TBD: … (P*n*)]** in the
-draft is unfinished, and the tag names the plan item below that fills it.
+Draft: `paper/main.pdf` (branch `paper/ral-draft`). Everything in red **[TBD: …]** in the draft
+is unfinished. Where a plan item below fills it, the tag names the item (P*n*); the
+front-matter TBDs (authors, dates, editor) are filled at submission.
+
+Numbers below are from the paper's generated tables at the commit that last changed this file
+(`git log -1 -- paper/RAL_PLAN.md`), 2026-12-10.
 
 ## Where the draft stands (2026-12-10)
 
@@ -9,7 +13,14 @@ draft is unfinished, and the tag names the plan item below that fills it.
   simulated G1 grasp episodes, offline. The end of the recording plus the spec's own
   end-of-episode check already flag 120, so the value it shows is the **cause and its
   time**, not detection: in 33 of 53 bottle falls it reports the grasp going away
-  0.6–1.9 s before the episode ends.
+  0.6–1.9 s before the episode ends. The lenient cause agreement (103/129) is 41
+  grasp losses, 48 silences at the end of the recording and 14 Reach timeouts that fire
+  at the 25 s horizon. Only the 41 are causes found before the recording ended.
+- **First false-alarm data point.** The 7 human rejects are the only physically successful
+  episodes in the data (they passed the harness's automatic test), and none raises any
+  fault (0 of 7).
+- **Known false-alarm risk.** 6 of the 42 grasp-loss faults are slips the hand recovered
+  from.
 - **What it does not show.** There is no false-alarm rate (every evaluated episode failed),
   no second skill or robot (the paper's actual claim), no view of the bottle (no camera
   content yet), no learned baseline, no live run, and no held-out data.
@@ -20,15 +31,19 @@ draft is unfinished, and the tag names the plan item below that fills it.
 - **Length.** Six pages in two-column IEEE format *including figures and references*, plus
   up to two extra pages at $175 each, for a maximum of eight. The draft is 7 pages with
   E1/E3/E4 still empty, so it must shrink or pay. [TBD: page budget, decision D2]
-- **Review.** Double-anonymous: the submission must not name the authors, lab, repo or
-  robot fleet. [TBD: anonymisation pass before submission]
-- **Keywords.** The first two must come from the RA-L list, and all five in the draft
-  are on it.
-- **Abstract word limit.** Not found on the author page. [TBD: check the RA-L FAQ and the
-  submission checklist]
-- **Deadlines.** Submission is open all year. Presentation at a conference is by transfer
-  within 270 days of acceptance: IROS 2027 accepts transfers until 2027-04-30, Humanoids
-  2027 until 2027-06-30. [TBD: target submission date]
+- **Review.** Double-anonymous (stated on the author page). The detailed rules page was not
+  fetched; expect to anonymise authors, lab, repository links and self-citations.
+  [TBD: read the rules and do the anonymisation pass (P9)]
+- **Keywords.** All four in the draft are on the RA-L keyword list. The rule that the first
+  two must come from that list was read from a summary of the author page, not verbatim.
+  [TBD: confirm]
+- **Abstract word limit.** Not found on the author page. The draft's abstract is about 240
+  words. [TBD: check the RA-L FAQ and the submission checklist]
+- **Deadlines.** Submission is open all year. A paper can be presented at a conference by
+  transfer within 270 days of acceptance. The transfer windows (IROS 2027 until
+  2027-04-30, Humanoids 2027 until 2027-06-30) close on **acceptance**, not submission, so
+  to present at one of them, submit earlier by the length of review (not fetched).
+  [TBD: target submission date]
 - **Template.** Use IEEEtran v1.8b and `IEEEtran.bst` (the draft has v1.7a and
   `ieeetr.bst`).
 
@@ -41,12 +56,15 @@ would change the paper. Effort and dates are TBD until agreed.
 - **Objection removed:** "a monitor that always says failure scores the same".
 - **Depends on:** the raw streams of the 93 successes. They are **not on this PC**: the
   labels point at `g1_isaac_option/rl_results` on the recording machine. [TBD: locate them]
-- **Protocol:** these episodes are the only data the spec's author has not seen. **Freeze
-  the spec first** (record the commit hash), evaluate once, and report whatever comes out.
-  Any tuning afterwards needs new data (P6).
+- **Precondition, decided before anything runs:** the split with P4. Once all 93 are
+  evaluated, none is unseen.
+- **Protocol:** these episodes are the only data the spec's author has not seen. **Freeze**
+  the hand-written and generated specs, the adapter and the engine (record one commit
+  hash), evaluate once, and report whatever comes out. Any tuning afterwards needs new
+  data (P6).
 - **Changes the paper:** a false-alarm rate and precision. Each false alarm is analysed by
-  cause (in this data, a slip and regrasp is the known candidate: 3 such slips occur
-  inside failed episodes).
+  cause. Slips are the known candidate: 6 of the 42 grasp-loss faults in the failed
+  episodes came back afterwards.
 
 ### P2 — E3: the camera sees the bottle
 - **Objection removed:** "it cannot see the task object; falls are inferred from the hand or
@@ -72,8 +90,8 @@ would change the paper. Effort and dates are TBD until agreed.
 - **Candidate:** a FAIL-Detect-style score over observable inputs and outputs (the closest
   to black-box).
 - **Conflict with P1:** such a detector trains on successful episodes, the same 93 that P1
-  keeps unseen. They must be split (train on part, evaluate on the rest plus the failures),
-  or more successes recorded (P6).
+  keeps unseen. Split them **before P1 runs** (train on part, evaluate both methods on the
+  rest plus the failures), or record more successes (P6).
 - **Changes the paper:** the trade-off "a spec instead of training data" is measured
   rather than argued.
 
@@ -95,7 +113,7 @@ would change the paper. Effort and dates are TBD until agreed.
   - repeat spec generation (several runs, ≥2 models) and report the spread
   - test a single sensor going silent (today five topics share one record's stamps)
 
-### P7 — Engine fixes the paper currently discloses as gaps
+### P7 — Engine fixes the paper currently discloses as gaps  *(the stopped-stack fix is deferred by the user until the camera adapter exists)*
 - **Work:**
   - report a stopped stack as one cause (first silent source as detail) instead of racing
     two modes
@@ -104,7 +122,7 @@ would change the paper. Effort and dates are TBD until agreed.
   - define a late-sample policy for the live evaluator
 - **Changes the paper:** small, but each one removes a TBD and a caveat.
 
-### P8 — A property with real temporal structure
+### P8 — A property with real temporal structure  *(the latch is deferred by the user until the camera adapter exists)*
 - **Objection removed:** "the automata are not needed by this case study".
 - **Work:**
   - express Hold's grasp-lost check as LTL and cross-check Spot against the phase machine
@@ -134,15 +152,27 @@ a formal focus (the clocked semantics and the phase machine as a monitor), inste
 
 - **D1.** Keep or cut the language-model-generated spec paragraph (one run, one model, the
   same verdict on all 129)?
-- **D2.** Page budget: aim for 6 pages, or pay for 7–8?
-- **D3.** The title promises skill-agnostic failure detection, while the abstract says the
-  value shown is cause and time. Narrow the title now, or keep it and earn it with P3?
+- **D2.** Page budget: aim for 6 pages, or pay for 7–8? Candidates to cut first: the
+  exact-agreement paragraph (it carries no diagnostic information on this data), the
+  generated-spec paragraph (D1), and Related Work.
+- **D3.** Already decided (2026-11-30): keep the title and earn it. P3 earns
+  "skill-agnostic"; "failure detection" is earned by P1 (false alarms) and P2 (the
+  bottle seen). The open question is the fallback: if P1 or P2 disappoints, narrow the
+  title to cause reporting?
 - **D4.** Submit a workshop version of the current draft while P1–P3 run?
 - **D5.** Does the real G1 hand publish contact forces comparable to the simulated ones?
   (P3 and P5 depend on it.)
 - **D6.** The stop-condition thresholds above.
 
-## Suggested order
+## Proposed order (to agree with the supervisor)
 
-P1 (data hunt plus spec freeze) → P7 (small, unblocks P5) → P2 → P3 → P5 → P4 → P6/P8 →
-P9. [TBD: dates and effort, to agree with the supervisor]
+1. P1: find the data, split it with P4, freeze, then evaluate.
+2. P2: the camera adapter, which unblocks the parts of P7 and P8 the user deferred.
+3. P7 and P8.
+4. P3.
+5. P5.
+6. P4.
+7. P6.
+8. P9.
+
+[TBD: dates and effort]

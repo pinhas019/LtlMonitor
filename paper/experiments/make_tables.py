@@ -134,6 +134,14 @@ def main():
                 ticks[r["episode"]]["grasped_at_horizon"] == "False"]
     base2 = len(in_base2)
     assert all(r["verdict"] == "FAILURE" for r in in_base2), "ablation flags one the monitor misses"
+    # What the lenient count is made of, and every grasp-loss fault that came back.
+    len_by = Counter(r["cause"] for r in rows if r["agrees"] == "True")
+    assert sum(len_by.values()) == len_by[GRASP_LOST] + sum(len_by[c] for c in SILENT) \
+        + len_by["phase:Reach:timeout"], "a lenient cause outside the three groups: say so"
+    gl = [r for r in rows if r["cause"] == GRASP_LOST]
+    slips = [r for r in gl if ticks[r["episode"]]["regrasped_after_loss"] == "True"]
+    # The physically successful episodes (human rejects): any fault at all is a false alarm.
+    rej_faults = sum(r["faults"] not in ("", "{}") for r in rows if r["manual_reject"])
     # Falls seen through the grasp going away, vs. only through the recording stopping.
     falls = [r for r in rows if r["label_reason"] == "bottle_fallen"]
     fall_grasp = [float(r["label_seconds"]) - float(r["t_detect"])
@@ -216,6 +224,12 @@ def main():
         f"\\newcommand{{\\lagSilentMax}}{{{max(lag):.1f}}}",
         f"\\newcommand{{\\nStrictTies}}{{{ties}}}",
         f"\\newcommand{{\\nStrictReach}}{{{strict_reach}}}",
+        f"\\newcommand{{\\nLenGrasp}}{{{len_by[GRASP_LOST]}}}",
+        f"\\newcommand{{\\nLenSilent}}{{{sum(len_by[c] for c in SILENT)}}}",
+        f"\\newcommand{{\\nLenReach}}{{{len_by['phase:Reach:timeout']}}}",
+        f"\\newcommand{{\\nGraspFaults}}{{{len(gl)}}}",
+        f"\\newcommand{{\\nSlips}}{{{len(slips)}}}",
+        f"\\newcommand{{\\nRejectFaults}}{{{rej_faults}}}",
         f"\\newcommand{{\\nBaseTwo}}{{{base2}}}",
         f"\\newcommand{{\\nBeyondBaseTwo}}{{{caught - base2}}}",
         f"\\newcommand{{\\nFallRegrasp}}{{{len(regrasp)}}}",

@@ -22,7 +22,8 @@
 \title{Monitoring Humanoid Skills from the Outside:\\
 Skill-Agnostic Runtime Verification and Failure Detection over Topic Data}
 
-\author{\todo{authors; withheld for double-anonymous review (P9)}%
+\author{\todo{authors; withheld for double-anonymous review (P9). Draft note: red TBD marks
+unfinished work, and P1--P9 refer to the accompanying RA-L plan.}%
 \thanks{Manuscript received \todo{date}. This paper was recommended for publication by \todo{editor}.}}
 
 \markboth{IEEE Robotics and Automation Letters. Preprint version. \todo{month year}}%
@@ -31,34 +32,31 @@ Skill-Agnostic Runtime Verification and Failure Detection over Topic Data}
 \maketitle
 
 \begin{abstract}
-Humanoid skills are increasingly produced by learned policies (vision-language-action
-models, whole-body controllers and residual reinforcement learning) whose internal state
+Humanoid skills are increasingly produced by learned policies whose internal state
 explains little about whether a task is going well, and whose code the integrator often
-cannot read. We present \sys{}, a runtime monitor that needs none of it: its only inputs are
-a plain-text skill description, a sensor scheme that says what each topic publishes, and the
-topic data itself. From the scheme an engineer writes a declarative \emph{adapter} (one per
-robot), and from the description a \emph{specification} of atomic propositions, linear
-temporal logic (LTL) formulas, execution phases and named failure modes (one per skill);
-the spec is checked on load to use only keys the adapter provides. Observations are folded
-per clock tick, and each formula's deterministic automaton and the phase machine take
-exactly one step per tick, so in replay the verdict is a function of the sample stamps
-alone, whatever the replay speed. We replay offline \nEpisodes{} failed episodes of a
-simulated Unitree G1 grasping a bottle, recorded from a GR00T + whole-body-controller +
-residual-RL stack, and give the monitor raw sensor topics only: joint encoders, IMU,
-odometry, hand contact forces and the camera stream's liveness, with no simulator ground
-truth and none of the stack's outputs. \sys{} flags \nCaught{} as failures, but the end of
-the recording plus the spec's own end-of-episode check (the hand presses on nothing at
-25\,s) already flag \nBaseTwo{}: on this data the monitor's value is not detection but
-the cause and its time. For \nFallLost{} of the \nFalls{} bottle falls it reports the
-grasp going away \leadLostMin--\leadLostMax\,s before the episode ends. All \nRejectsPassed{} episodes rejected by a
-human only for looking unrealistic on video pass the spec. With failed episodes only, no
-false-alarm rate is reported yet. \todo{false-alarm rate and precision on the 93 successful episodes (P1); a real-robot result (P5).}
+cannot read. We present \sys{}, a runtime monitor whose only inputs are a plain-text skill
+description, a sensor scheme that says what each topic publishes, and the topic data. From
+the scheme an engineer writes a declarative \emph{adapter} (one per robot), and from the
+description a \emph{specification} of atomic propositions, linear temporal logic (LTL)
+formulas, execution phases and named failure modes (one per skill), checked on load to use
+only keys the adapter provides. Observations are folded per clock tick and every automaton
+takes one step per tick, so in replay the verdict depends only on the sample stamps. We
+replay \nEpisodes{} failed episodes of a simulated Unitree G1 grasping a bottle under a
+learned GR00T + whole-body-controller + residual-RL stack, giving the monitor raw sensor
+topics only (joint encoders, IMU, odometry, hand contact forces, camera liveness). \sys{}
+flags \nCaught{}, but the end of the recording plus the spec's own end-of-episode check
+already flag \nBaseTwo{}: its value on this data is the cause and its time, not detection.
+For \nFallLost{} of \nFalls{} bottle falls it reports the grasp going away
+\leadLostMin--\leadLostMax\,s before the episode ends. The \nRejects{} physically
+successful episodes, rejected by a human only for how they look, raise no fault. A
+false-alarm rate on successful episodes is not yet available. \todo{false-alarm rate
+and precision on the 93 successful episodes (P1); a real-robot result (P5).}
 \end{abstract}
 
 \begin{IEEEkeywords}
 Humanoid robot systems, failure detection and recovery, formal methods in robotics and
 automation, software architecture for robotic and automation.
-\todo{all five are on the RA-L list (checked 2026-12-10); final choice and order (P9).}
+\todo{all four are on the RA-L list (checked 2026-12-10); final choice and order (P9).}
 \end{IEEEkeywords}
 
 % =========================================================================
@@ -284,8 +282,7 @@ $\psi$ propositional, so a per-tick check would give the same failure-mode verdi
 only temporal memory that decides a verdict is the phase machine's. The automata are
 exercised but not needed by this case study. \todo{a property whose verdict needs the automaton: \textsc{Hold}'s check as LTL, cross-checked
 against the phase machine, and the latch $\mathbf{G}(\mathit{held\_high} \rightarrow
-\mathbf{G}\,\mathit{lifted})$ once the camera sees the bottle (P8).} \todo{how a verdict maps to an intervention (warn, slow, halt) is designed but not evaluated;
-the monitor runs in shadow mode here.}
+\mathbf{G}\,\mathit{lifted})$ once the camera sees the bottle (P8).}
 
 % =========================================================================
 \section{Architecture}\label{sec:arch}
@@ -439,7 +436,9 @@ episode. We do not read this lead as anticipation: it is the gap between the han
 contact and whatever condition makes the harness end the episode, which we do not know.
 In the other \nFallRegrasp{} the grasp came back after the fault and the fall came more than
 2\,s later: there the fault fired on an earlier slip, not on the fall, and in a live run it
-would have been an early alarm. The other \nFallSilent{} falls are flagged only because the
+would have been an early alarm. Over all \nGraspFaults{} grasp-loss faults in the data,
+\nSlips{} came back afterwards; on successful episodes such slips would be false alarms,
+which is what P1 measures. The other \nFallSilent{} falls are flagged only because the
 recording stops: \nFallSilentReach{} ended in \textsc{Reach}, before any grasp, so the
 contacts had nothing to lose, and in \nFallSilentHold{} the hand still pressed on something
 when the recording ended. This matters
@@ -458,7 +457,10 @@ equals the 25\,s horizon, so each fires at 25.0\,s: the end-of-episode check und
 name. Exact agreement therefore carries no diagnostic information on this data. No cause can name a fall, because no rule sees the bottle. Under
 the \emph{lenient} map a symptom also counts (a fall seen as a lost grasp, a stopped
 controller seen as a silent camera, a time limit seen as a grasp lost before the end):
-\nAgree{}/\nEpisodes{}, which counts the \nFallRegrasp{} early slips as falls. Both maps were written after the label counts had been seen. Of
+\nAgree{}/\nEpisodes{}, which counts the \nFallRegrasp{} early slips as falls. It is
+made of \nLenGrasp{} grasp losses, \nLenSilent{} silences at the end of the recording and
+\nLenReach{} horizon-time \textsc{Reach} timeouts; only the \nLenGrasp{} are causes the
+monitor found before the end of the recording. Both maps were written after the label counts had been seen. Of
 the \nStopped{} \texttt{controller\_stopped} episodes, \leadStoppedCamera{} are reported
 as a silent camera. These recordings end when the controller
 stops, so all streams fall silent together and the one whose last stamp is oldest goes
@@ -485,7 +487,9 @@ rejects, all of them: their hand still grasps at 25\,s, and they were rejected b
 motion looks unrealistic on video. The remaining one is labelled failed although its own
 outcome fields record a grasp held to the end; we report it as a labelling question rather
 than a detection. None of the spec's rules speaks about how the motion looks, so these
-misses are expected from the spec, not from the engine. Whether they need the image
+misses are expected from the spec, not from the engine. They are also the only physically
+successful episodes in the data, and none raises any fault (\nRejectFaults{} of
+\nRejects{}): a first, small false-alarm data point. Whether they need the image
 channel is the question E3 asks.
 
 \noindent\textbf{A generated spec.} As a first check of whether the spec must be written by
