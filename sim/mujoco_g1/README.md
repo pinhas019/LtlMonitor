@@ -116,6 +116,18 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   the navigator; two would fight). Its banner reads NOT ACTIVE because it did not start
   the processes itself. Its camera panels wait for `/depth_anything/color_image`, which
   the sim does not publish (the cloud is `/depth_anything/points`).
+  Pressing START ALL or a console row anyway prints these errors, which are expected and harmless:
+  `sudo: you do not exist in the passwd database`, `the image trav:curobo is not on this
+  machine`, `mkdir: cannot create directory '/awesome-humanoid/pc/local': Read-only file
+  system`, and the watchdog's `no agent certificate pin`, which is the safety gate refusing.
+  The running stack is unaffected.
+- **Closing.** Use `docker compose $C down`, not the windows' close buttons. Seen once
+  (2026-12-10, after 14.5 h up): the GUIs were closed, and 3 s later the sim's
+  `ros2_control_node` segfaulted (exit -11). Restart with the `up -d` line above.
+- **Joint states.** `/joint_states` (about 430 Hz) and `/odom` come from the sim:
+  `docker exec -it mujoco_g1-sim-1 bash -lc 'source /opt/ros/humble/setup.bash; ros2 topic echo /joint_states --field position'`
+  (`ros2 topic hz /joint_states` for the rate). Joint names, positions, velocities and efforts
+  are in the order of the message's `name` field.
 - **Results.** The scripted check (`nav/operator_check.py`: the console's packets via
   `network_layer.encode_cmd`, the GUI's waypoint message, AUTO, MANUAL) PASSed 1/1:
   2.26 m in MANUAL, both waypoints in 10 s in AUTO, no fall. Both windows opened (1 run). Starting
