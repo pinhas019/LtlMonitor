@@ -118,8 +118,9 @@ prefixes~\cite{bauer2011ltl}; tools differ mainly in specification language and 
 autonomous robots). Stream-based monitors such as RTLola~\cite{baumeister2020rtlola} and
 R2U2~\cite{reinbacher2014r2u2} target avionics with real-time guarantees. For ROS,
 ROSRV~\cite{huang2014rosrv} interposes on the message bus, and
-ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2} separates the
-oracle from the ROS instrumentation, configured per topic. NASA's
+ROSMonitoring~\cite{ferrando2020rosmonitoring,saadat2024rosmonitoring2,paltrinieri2026rosaction}
+separates the oracle from the ROS instrumentation, configured per topic, service or
+action. NASA's
 Ogma~\cite{perez2022ogma} turns structured requirements into Copilot~\cite{pike2010copilot}
 monitors, and its preliminary ROS~2 back end~\cite{nasa2026ogma} binds each monitored
 variable to a topic through a variable database, so keeping the property apart from its
@@ -159,7 +160,9 @@ assume access to the system's architecture or code; \sys{} assumes only its topi
 monitoring~\cite{pettersson2005survey} and fault detection and diagnosis in robotic
 systems~\cite{khalastchi2018fdd} mostly flag a component that deviates from its nominal
 behaviour. \sys{}'s rules instead describe the skill's observable outcome, written from a
-description, so it reports a lost grasp even when every component behaves nominally; its
+description, so it reports a lost grasp even when every component behaves nominally. Its
+grasp rule is a contact count, the crudest form of the slip and grasp-loss detection that
+tactile sensing makes possible~\cite{romeo2020slip}; its
 only component-level rules are that each sensor keeps publishing. Spec-free multimodal
 detectors learn from recorded executions: an LSTM variational autoencoder flags
 anomalous executions by reconstruction~\cite{park2018lstmvae}, and FINO-Net, trained on
@@ -194,7 +197,9 @@ and outputs are observable, so it is the closest to black-box. These three repor
 or a broad failure category rather than a task-specific cause. REFLECT~\cite{liu2023reflect}
 and AHA~\cite{duan2025aha} instead explain a failure in language, from a summary of
 multisensory data or with a vision-language model fine-tuned on generated failure
-trajectories. \sys{} needs neither the policy nor training rollouts, at the price of a
+trajectories. AESOP~\cite{sinha2024aesop} classifies observations as anomalous in a
+language model's embedding space and then has a slower generative model choose a fallback
+plan. \sys{} needs neither the policy nor training rollouts, at the price of a
 spec, although the spec evaluated here was written by an author who had seen the data
 (Sec.~\ref{sec:limits}); its causes are the failure modes and phase faults the spec names.
 \todo{no detector of this family has been run on the same episodes; a FAIL-Detect-style
