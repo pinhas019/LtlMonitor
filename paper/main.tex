@@ -47,8 +47,9 @@ topics only (joint encoders, IMU, odometry, hand contact forces, camera liveness
 flags \nCaught{}, but the end of the recording plus the spec's own end-of-episode check
 already flag \nBaseTwo{}: its value on this data is the cause and its time, not detection.
 For \nFallLost{} of \nFalls{} bottle falls it reports the grasp going away
-\leadLostMin--\leadLostMax\,s before the episode ends. The \nRejects{} physically
-successful episodes, rejected by a human only for how they look, raise no fault. A
+within a second of the bottle falling (\vsFallMin{} to \vsFallMax\,s, timed by the
+simulator's record, used as a label only). The \nRejects{} episodes that passed the
+harness's automatic test but were rejected by a human as glitching raise no fault. A
 false-alarm rate on successful episodes is not yet available. \todo{false-alarm rate
 and precision on the 93 successful episodes (P1); a real-robot result (P5).}
 \end{abstract}
@@ -72,9 +73,10 @@ What they can usually do is subscribe to its topics.
 Runtime verification (RV) offers the right shape of answer: a formal property, a monitor
 synthesised from it, and a verdict computed over the observed trace~\cite{leucker2009brief,
 bauer2011ltl}. Robotic RV frameworks exist~\cite{huang2014rosrv,ferrando2020rosmonitoring},
-and observe topics, and some bind a property's variables to topics apart from the
-property itself, but the binding names message fields rather than deriving observations
-from them, and a source that falls silent is handled outside the property. Learned-policy failure
+and observe topics. One, Ogma, binds a property's variables to topics apart from the
+property, but its monitor names topic fields and steps on each message, so a source that
+falls silent produces no step at all. \sys{} instead derives observations in a per-robot
+adapter and makes silence an atomic proposition. Learned-policy failure
 detectors~\cite{agia2024sentinel,xu2025faildetect,gu2025safe} come from the other
 direction: they are general over tasks, but they need the policy's internals or rollouts
 to train or calibrate on, and they return a score, a broad failure category or a
@@ -424,10 +426,15 @@ What the monitor adds beyond detection is a cause. Of the \nFalls{}
 \nFallLost{} of them the grasp stays lost, and the fault comes
 \leadLostMin--\leadLostMax\,s (median \leadLostMedian\,s) before the harness ends the
 episode. We do not read this lead as anticipation: it is the gap between the hand losing
-contact and whatever condition makes the harness end the episode, which we do not know.
+contact and whatever condition makes the harness end the episode, which we do not know. For a time reference we use the superseded run whose rules read the bottle's simulated
+pose, as a label of when the bottle fell and never as monitor input, just as the harness
+labels are used. Against it, the monitor's grasp loss comes \vsFallMin{} to
+\vsFallMax\,s (median \vsFallMedian\,s) from the bottle's first fault: the contacts see
+the fall at about the time it happens, not earlier.
 In the other \nFallRegrasp{} the grasp came back after the fault and the fall came more than
 2\,s later: there the fault fired on an earlier slip, not on the fall, and in a live run it
-would have been an early alarm. Over all \nGraspFaults{} grasp-loss faults in the data,
+would have been an early alarm: the grasp loss
+precedes the simulator-recorded fall by \slipAheadMin--\slipAheadMax\,s. Over all \nGraspFaults{} grasp-loss faults in the data,
 \nSlips{} came back afterwards; on successful episodes such slips would be false alarms,
 which is what P1 measures. The other \nFallSilent{} falls are flagged only because the
 recording stops: \nFallSilentReach{} ended in \textsc{Reach}, before any grasp, so the
@@ -478,9 +485,11 @@ rejects, all of them: their hand still grasps at 25\,s, and they were rejected b
 motion looks unrealistic on video. The remaining one is labelled failed although its own
 outcome fields record a grasp held to the end; we report it as a labelling question rather
 than a detection. None of the spec's rules speaks about how the motion looks, so these
-misses are expected from the spec, not from the engine. They are also the only physically
-successful episodes in the data, and none raises any fault (\nRejectFaults{} of
-\nRejects{}): a first, small false-alarm data point. Whether they need the image
+misses are expected from the spec, not from the engine. They passed the harness's
+automatic test (grasp held to the end, bottle lifted 25--33\,cm), and none raises any
+fault (\nRejectFaults{} of \nRejects{}): a first, small false-alarm data point, with the
+caveat that ``glitching'' may mean the simulated physics itself was wrong. These
+\nRejects{} are counted both as misses above and as this data point. Whether they need the image
 channel is the question E3 asks.
 
 \noindent\textbf{A generated spec.} As a first check of whether the spec must be written by

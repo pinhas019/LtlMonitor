@@ -1,6 +1,7 @@
 # Plan: from this draft to an RA-L submission
 
-Draft: `paper/main.pdf` (branch `paper/ral-draft`). Everything in red **[TBD: …]** in the draft
+Draft: `paper/main.pdf`, built from `paper/main.tex` on branch `paper/ral-draft` (the PDF
+is build output, not committed). Everything in red **[TBD: …]** in the draft
 is unfinished. Where a plan item below fills it, the tag names the item (P*n*); the
 front-matter TBDs (authors, dates, editor) are filled at submission.
 
@@ -13,14 +14,16 @@ Numbers below are from the paper's generated tables at the commit that last chan
   simulated G1 grasp episodes, offline. The end of the recording plus the spec's own
   end-of-episode check already flag 120, so the value it shows is the **cause and its
   time**, not detection: in 33 of 53 bottle falls it reports the grasp going away
-  0.6–1.9 s before the episode ends. The lenient cause agreement (103/129) is 41
+  within a second of the bottle falling (−0.7 to +0.5 s against the simulator's record of
+  the fall, used as a label only), and 0.6–1.9 s before the episode ends. So the contacts
+  see a fall at about the time it happens, not earlier. The lenient cause agreement (103/129) is 41
   grasp losses, 48 silences at the end of the recording and 14 Reach timeouts that fire
   at the 25 s horizon. Only the 41 are causes found before the recording ended.
-- **First false-alarm data point.** The 7 human rejects are the only physically successful
-  episodes in the data (they passed the harness's automatic test), and none raises any
-  fault (0 of 7).
+- **First false-alarm data point.** The 7 human rejects passed the harness's automatic test
+  (grasp held to the end, bottle lifted 25–33 cm) and none raises any fault (0 of 7). The
+  caveat: "glitching" may mean the simulated physics was wrong.
 - **Known false-alarm risk.** 6 of the 42 grasp-loss faults are slips the hand recovered
-  from.
+  from. In the 3 that ended in a fall, the slip came 0.9–5.2 s before the fall.
 - **What it does not show.** There is no false-alarm rate (every evaluated episode failed),
   no second skill or robot (the paper's actual claim), no view of the bottle (no camera
   content yet), no learned baseline, no live run, and no held-out data.
@@ -163,6 +166,12 @@ a formal focus (the clocked semantics and the phase machine as a monitor), inste
 - **D5.** Does the real G1 hand publish contact forces comparable to the simulated ones?
   (P3 and P5 depend on it.)
 - **D6.** The stop-condition thresholds above.
+- **D7.** Should the group's own prior or companion work (for example the robot stack or
+  the RSS submission) be cited? Under double-anonymous review it has to be cited in the
+  third person or withheld.
+- **D8.** Is it acceptable to use the superseded simulator-state run *only* as a timing
+  label for when the bottle fell (as the paper now does), given the rule that the monitor
+  reads raw topics only?
 
 ## Proposed order (to agree with the supervisor)
 

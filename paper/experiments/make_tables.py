@@ -15,6 +15,10 @@ HERE = Path(__file__).resolve().parent.parent
 DATA = HERE / "data" / "g1_grasp_failed_129.csv"            # hand-written spec, raw topics
 SONNET = HERE / "data" / "g1_grasp_failed_129_sonnet.csv"   # Sonnet-generated spec
 TICKS = HERE / "data" / "g1_grasp_failed_129_ticks.csv"     # experiments/trace_stats.py
+#: The superseded run whose rules read the bottle's simulator pose (commit 06c9138). Used
+#: ONLY as a timing label for when the bottle fell, like the harness labels; never as input.
+SIMREF = HERE / "data" / "g1_grasp_failed_129_simstate_reference.csv"
+SIM_FALL = {"bottle_knocked_over", "bottle_fell", "bottle_pushed_away", "dropped_in_air"}
 OUT = HERE / "tables"
 SPEC = HERE.parent / "skill_monitor" / "specs" / "formulas_g1_bottle_grab.json"
 TRUE_WHEN = re.compile(r"True when (.+?)\.(?:\s|$)")  # mirrors spec_contract.rule_of
@@ -34,6 +38,11 @@ STRICT = {
 #: Causes that say only "a stream went quiet".
 SILENT = {"sensors_silent", "camera_silent"}
 GRASP_LOST = "phase:Hold:progress"
+
+
+def signed(x):
+    """A signed number with a real minus sign in text mode."""
+    return f"{x:+.1f}".replace("-", "$-$").replace("+", "$+$")
 
 
 def tex(s):
@@ -142,6 +151,19 @@ def main():
     slips = [r for r in gl if ticks[r["episode"]]["regrasped_after_loss"] == "True"]
     # The physically successful episodes (human rejects): any fault at all is a false alarm.
     rej_faults = sum(r["faults"] not in ("", "{}") for r in rows if r["manual_reject"])
+    # When did the bottle fall, by the simulator's state? Grasp loss minus that time.
+    ref = {r["episode"]: r for r in csv.DictReader(open(SIMREF, encoding="utf-8"))}
+    assert all(ref[r["episode"]]["label_seconds"] == r["label_seconds"] for r in rows)
+
+    def sim_fall(e):
+        t_ = [v for k, v in json.loads(ref[e]["faults"]).items() if k in SIM_FALL]
+        return min(t_) if t_ else None
+    falls_ = [r for r in rows if r["label_reason"] == "bottle_fallen"]
+    held = [r for r in falls_ if r["cause"] == GRASP_LOST
+            and ticks[r["episode"]]["regrasped_after_loss"] != "True"]
+    vs_fall = [float(r["t_detect"]) - sim_fall(r["episode"]) for r in held]
+    slip_ahead = [sim_fall(r["episode"]) - float(r["t_detect"]) for r in falls_
+                  if r["cause"] == GRASP_LOST and ticks[r["episode"]]["regrasped_after_loss"] == "True"]
     # Falls seen through the grasp going away, vs. only through the recording stopping.
     falls = [r for r in rows if r["label_reason"] == "bottle_fallen"]
     fall_grasp = [float(r["label_seconds"]) - float(r["t_detect"])
@@ -230,6 +252,11 @@ def main():
         f"\\newcommand{{\\nGraspFaults}}{{{len(gl)}}}",
         f"\\newcommand{{\\nSlips}}{{{len(slips)}}}",
         f"\\newcommand{{\\nRejectFaults}}{{{rej_faults}}}",
+        f"\\newcommand{{\\vsFallMin}}{{{signed(min(vs_fall))}}}",
+        f"\\newcommand{{\\vsFallMax}}{{{signed(max(vs_fall))}}}",
+        f"\\newcommand{{\\vsFallMedian}}{{{signed(statistics.median(vs_fall))}}}",
+        f"\\newcommand{{\\slipAheadMin}}{{{min(slip_ahead):.1f}}}",
+        f"\\newcommand{{\\slipAheadMax}}{{{max(slip_ahead):.1f}}}",
         f"\\newcommand{{\\nBaseTwo}}{{{base2}}}",
         f"\\newcommand{{\\nBeyondBaseTwo}}{{{caught - base2}}}",
         f"\\newcommand{{\\nFallRegrasp}}{{{len(regrasp)}}}",
