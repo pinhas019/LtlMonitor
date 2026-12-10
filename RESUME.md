@@ -8,6 +8,25 @@ the plan.
 
 ---
 
+# Session 7: the monitor on a walking MuJoCo G1, all in docker (2026-12-09)
+
+Branch `sim/feat-mujoco-g1-loco` (worktree `~/skillMonitor-sim`), `sim/mujoco_g1/`.
+mujoco_ros2_control (apt) runs the G1, Unitree's policy walks it, and awesome-humanoid's
+`loco_server.py` (mounted `:ro` into `loco` only) drives it. Monitor 1.0.0 (`real_g1`)
+watches over topics only. `docker compose up --abort-on-container-exit --exit-code-from
+harness` passes: live, then a 2 m walk with no false fall, then a push leading to
+`fell_over` VIOLATED and ABORT. `-f docker-compose.nav.yml`: awesome-humanoid's pc
+`path_manager` (raw camera cloud, A*) + `movement_layer` drive the policy round a 1.5 m
+circle, 2 laps, real `/path_manager/status` (4/5 PASS, the FAIL a stale health file, fixed).
+`-f docker-compose.operator.yml`: the pc nav GUI sets waypoints and g1_console drives
+(MANUAL/AUTO) through control_layer; off the robot because LOCAL_DIR has no agent pin/token.
+Console START ALL/rows fail by design (sudo, trav images, :ro pc); close with `compose down`
+(sim segfaulted once 3 s after the GUIs were closed, 2026-12-10). Joint states: `/joint_states`.
+Viewer: software GL capped at 2 threads, press `3` for the robot (uncapped it fell; no NVIDIA toolkit on the host). Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
+`3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
+
+---
+
 # Session 6 — the monitor on a system it cannot see, and an RA-L draft (2026-11-30)
 
 **Rule from the operator (do not re-litigate):** the monitor gets a skill description,

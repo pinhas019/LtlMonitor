@@ -1,0 +1,26 @@
+# Opens the MuJoCo viewer on the host's X display:
+#   xhost +SI:localuser:$(id -un)   # once per login, if the X server refuses
+#   docker compose -f docker-compose.yml -f docker-compose.view.yml up --abort-on-container-exit --exit-code-from harness
+services:
+  sim:
+    environment:
+      SIM_HEADLESS: "false"
+      DISPLAY: "${DISPLAY:-:1}"
+      XAUTHORITY: /tmp/.Xauthority
+      # Software GL (Mesa llvmpipe): capped, or its threads starve the policy and the
+      # robot falls once it is drawn (key 3: 2 falls in 2 runs uncapped).
+      LP_NUM_THREADS: "${SIM_GL_THREADS:-2}"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
+  # Fit scene / show-hide robot buttons for the viewer (presses its keys via xdotool).
+  panel:
+    build: {context: ., target: panel}
+    image: skill-monitor/g1-panel:${TAG:-dev}
+    user: "${SIM_UID:-1000}:${SIM_GID:-1000}"
+    environment:
+      DISPLAY: "${DISPLAY:-:1}"
+      XAUTHORITY: /tmp/.Xauthority
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"

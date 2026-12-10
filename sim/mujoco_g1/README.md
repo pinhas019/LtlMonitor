@@ -1,0 +1,251 @@
+# sim/mujoco_g1: the monitor on a walking MuJoCo G1, all in containers
+
+The skill monitor (1.0.0, adapter `real_g1`, spec `formulas_g1.json`) watches the
+awesome-humanoid robot stack drive a simulated G1. The ROS side is the stock
+[`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control) (apt,
+Humble 0.1.4) and its plugins. There is no hand-written bridge.
+
+```
+UDP <3f> --> loco (awesome-humanoid robot/src/loco_server.py, unchanged, mounted :ro)
+                 |  LocoClient, DDS "loco" on lo, domain 7
+                 v
+              policy (Unitree motion.pt, 50 Hz) --/position_controller/commands--> sim
+                 ^                                                                  |
+                 +--------------------- /odom, /joint_states -----------------------+
+sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
+     + depth_image_proc --> /depth_anything/points --> monitor (skill-monitor/robot)
+```
+
+| file | what |
+|---|---|
+| `Dockerfile` | `--target sim` (apt mujoco_ros2_control, plugins, depth_image_proc) and `--target policy` (torch CPU, unitree_sdk2py). Unitree's MJCF and `motion.pt` are fetched at pinned commits; the policy is checked against sha256 `cf668f75…` |
+| `make_scene.py` | Unitree's MJCF to the scene and ros2_control URDF, at image build: motors become position actuators with the policy's KP/KD; leg armature/damping/frictionloss; head camera pitched 40°; robot geoms moved to group 3, which the camera does not render; `stand` keyframe; obstacles from `scene.yaml` |
+| `check_walk.py` | runs at policy-image build and fails the build unless the robot stands 10 s and walks ≥ 1 m in 5 s |
+| `walk_policy.py` | the policy, with no ROS dependency |
+| `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
+| `loco_service.py` | `LocoState` (7001/7101/7105, 1 s dead-man); `serve()` refuses DDS domain 0 or any iface but `lo` |
+| `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
+| `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
+| `monitor/host.yaml` | monitor host config with the stack's own topic names |
+| `harness.py` | end-to-end check (compose service `harness`) |
+| `docker-compose.operator.yml` | the nav GUI + G1 console on X, with `control_layer`; `nav/operator_overlay.yaml`, `nav/operator_check.py` |
+| `docker-compose.nav.yml`, `nav/` | the pc navigator drives the sim: `sim_overlay.yaml` (sim config layer), `nav_config.py` (merges it onto the host config), `nav_check.py` (circle check) |
+| `test_*.py` | mocked unit tests, run at policy-image build |
+
+## Run
+
+```bash
+cd sim/mujoco_g1
+docker compose build
+docker compose up --abort-on-container-exit --exit-code-from harness   # exit 0 = PASS
+docker compose up sim policy loco monitor                              # just run it
+```
+
+**Watch it.** `docker-compose.view.yml` opens the MuJoCo viewer on the host's X display
+(`SIM_HEADLESS=false`, X socket and `$XAUTHORITY` mounted read-only):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.view.yml up   # harness runs; the rest stays up
+docker compose down                                                  # close it
+```
+
+The robot's geoms are in group 3 so the depth camera does not see them; the viewer draws
+groups 0–2 by default, so **press `3` to show the robot**. The viewer renders in software
+(Mesa llvmpipe: the host's NVIDIA container toolkit is not installed, the `nvidia` docker
+runtime points at a missing binary). Uncapped, llvmpipe's threads starved the stack: in
+both runs that showed the robot it fell ~2 s later and the sim once segfaulted (exit -11).
+The overlay caps it at `LP_NUM_THREADS=2` (`SIM_GL_THREADS`): with the robot shown the
+navigator circle then PASSed (1 run). If the X server refuses the container, run
+`xhost +SI:localuser:$(id -un)` once.
+
+Watch the navigator circle:
+`docker compose -f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.view.yml up`,
+press `3`, and `docker compose ... down` when done.
+
+**The navigator drives it.** `docker-compose.nav.yml` runs awesome-humanoid's pc
+navigator against the sim, unchanged, from `${AWESOME_HUMANOID}/pc` mounted read-only:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.nav.yml build
+docker compose -f docker-compose.yml -f docker-compose.nav.yml up --abort-on-container-exit --exit-code-from harness
+```
+
+`path_manager.py` plans on the sim camera's cloud (`traversability_source: raw` =
+`/depth_anything/points`, its own floor fit, A*), publishes `/cmd_vel` and the real
+`/path_manager/status`. `movement_layer.py` forwards `/cmd_vel` over UDP to
+`loco_server`, which drives the Unitree policy. The harness becomes `nav/nav_check.py`:
+it re-snaps the navigator's origin, sends a circle (radius 1.5 m, 8 waypoints a lap,
+2 laps, left of the start, CCW) on `/path_manager/set_waypoints`, and PASSes when the
+navigator reports `finished`, the robot turned ≥ 1.8 laps, the pelvis stayed above
+0.5 m and `fell_over` stayed ACCEPTED. Results: 4 PASS of 5 runs (1.95–1.96 laps in 52–55 s; one with the viewer). The FAIL was a stale health file, fixed: a restarted (not recreated) policy container kept `/tmp/g1_policy_walking`, so the monitor started on the fallen robot. `policy_node` now deletes it at start.
+`NAV_RADIUS` / `NAV_LAPS` change the circle.
+
+**Operate it like the real robot.** `docker-compose.operator.yml` adds the pc navigation
+GUI (`maps/metric_map_app.py`) for waypoints and the G1 console (`g1_console.py`) for
+MANUAL/AUTO and driving, both on the host's X display, plus `control_layer`, the
+manual/auto arbiter:
+
+```bash
+C="-f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.operator.yml -f docker-compose.view.yml"
+docker compose $C up -d sim policy loco monitor nav movement control navgui console panel
+docker compose $C --profile check run --rm harness     # scripted check, GUIs not needed
+docker compose $C down
+```
+
+```
+console --UDP 127.0.0.1:8898--> control_layer --/cmd_vel--> movement_layer --UDP--> loco_server
+navgui  --/path_manager/set_waypoints--> path_manager --/trav/cmd_vel (AUTO)--> control_layer
+```
+
+Draw waypoints on the GUI's map (double-left adds one, index 0 is the locked origin),
+then press AUTO in the console; MANUAL and the green stick (or WASD) drive by hand.
+`nav/operator_overlay.yaml` puts the host wiring back on top of the sim layer
+(`/trav/cmd_vel`, MANUAL on start), and the merged config is written to
+`var/operator/path_manager.yaml`, which the GUI's Config button edits.
+
+- **Off the real robot.** `G1_LINK=local` disables the console's robot rows, but
+  `g1_ip()` still resolves to the G1's address and the FSM buttons and the GUI's camera
+  restart call the robot agent ungated. What stops them: `LOCAL_DIR` is
+  `var/operator/`, which holds no agent certificate pin or token, so every agent call
+  refuses before connecting ("no agent certificate pin", checked). The containers also
+  have no docker, sudo or ssh keys, and the G1's addresses do not route from this PC.
+  Do not put a `local.yaml` with the pin into `var/operator/`.
+- **Not used here.** The console's own rows (app/control/movement start through
+  `sudo docker` with `trav` images this PC does not have; compose runs those parts) and
+  START ALL. The GUI's Setup rows: do not start Path planning there (compose's `nav` is
+  the navigator; two would fight). Its banner reads NOT ACTIVE because it did not start
+  the processes itself. Its camera panels wait for `/depth_anything/color_image`, which
+  the sim does not publish (the cloud is `/depth_anything/points`).
+  Pressing START ALL or a console row anyway prints these errors, which are expected and harmless:
+  `sudo: you do not exist in the passwd database`, `the image trav:curobo is not on this
+  machine`, `mkdir: cannot create directory '/awesome-humanoid/pc/local': Read-only file
+  system`, and the watchdog's `no agent certificate pin`, which is the safety gate refusing.
+  The running stack is unaffected.
+- **Viewer panel.** `panel` (in `docker-compose.view.yml`, `viewer_panel.py`) opens a small
+  "Viewer" window: it shows the robot and fits the camera on start, then **Fit scene**
+  (the viewer's Ctrl+A) and **Show/hide robot** (key 3). It presses the viewer's keys
+  with xdotool; MuJoCo is unchanged.
+- **Closing.** Use `docker compose $C down`, not the windows' close buttons: closing the
+  MuJoCo window stops the sim, and `ros2_control_node` segfaults on the way out (seen twice). Restart with the `up -d` line above.
+- **Joint states.** `/joint_states` (about 430 Hz) and `/odom` come from the sim:
+  `docker exec -it mujoco_g1-sim-1 bash -lc 'source /opt/ros/humble/setup.bash; ros2 topic echo /joint_states --field position'`
+  (`ros2 topic hz /joint_states` for the rate). Joint names, positions, velocities and efforts
+  are in the order of the message's `name` field.
+- **Results.** The scripted check (`nav/operator_check.py`: the console's packets via
+  `network_layer.encode_cmd`, the GUI's waypoint message, AUTO, MANUAL) PASSed 1/1:
+  2.26 m in MANUAL, both waypoints in 10 s in AUTO, no fall. Both windows opened (1 run). Starting
+  everything with the viewer at once, the policy once saw the robot fall within 2 s of
+  its reset and refused to mark ready; `up -d` again restarted it and it stood.
+
+The config is the host-tuned `config/pc/path_manager.yaml` + its `cfdwa_tuning.yaml`
+overlay with `nav/sim_overlay.yaml` on top (merged by `nav/nav_config.py` into
+`/tmp`; nothing in awesome-humanoid is edited). The sim layer: raw source, `/odom`,
+the `astar` planner and `legacy` recovery (no head servo in the sim: `cf_dwa_move` and
+`path_seek` move the head), `/cmd_vel` straight to movement_layer (no `control_layer`
+arbiter), 0.5 m/s and 0.8 rad/s caps, AUTOMATIC on start. path_manager logs once that
+`trav_interfaces` is missing (the head service client); nothing else uses it here.
+
+Then drive it like the control node would: UDP `struct.pack("<3f", vx, vy, wz)` to
+`127.0.0.1:18891`.
+
+- **Monitor image.** `skill-monitor/robot:dev` is not built by this branch: its
+  Dockerfile is on `deploy/feat-thor-row` (VERSION 1.0.0). The local image used here
+  carries no revision label; f847b02, that branch's head, is inferred. Build it with:
+  `git archive deploy/feat-thor-row | docker build -f deploy/Dockerfile.robot -t skill-monitor/robot:dev -`
+  (run it in the skillMonitor repo; this recipe was not run here, so the image under test was not overwritten).
+  Override the image with `MONITOR_IMAGE`.
+- **awesome-humanoid checkout.** Comes from `AWESOME_HUMANOID` (default `~/awesome-humanoid`).
+  It is mounted only into `loco`, the robot side. The monitor container gets topics
+  only, never the system's code (RESUME.md, session 6 rule).
+- **One user and one private IPC namespace for every container.** Containers run as
+  `SIM_UID`:`SIM_GID` (default 1000:1000) and share the `sim` container's IPC namespace.
+  Fast DDS shared memory does not cross users: a root container discovers the others'
+  topics but never receives their data. The namespace is private rather than
+  `ipc: host` because, with `ipc: host`, 1 run in 3 hung with no output, with stale
+  `fastrtps` segments from killed participants in the host's `/dev/shm`. The suspected
+  cause is those segments; it is not proven. As a result, a ROS tool on the host sees the topics but gets
+  no data. Inspect from inside instead:
+  `docker compose run --rm --no-deps harness bash -c 'source /opt/ros/humble/setup.bash; ros2 topic echo /odom'`.
+- **Monitor records.** They go to `var/monitor/`, which ships with a `.gitkeep` so that
+  docker does not create it as root.
+
+## Harness: what PASS means
+
+1. **Live.** A `/monitor/verdict` arrives with no stale sources, and `fell_over` is ACCEPTED.
+2. **Walk.** vx 0.5 for 4 s through `loco_server` covers ≥ 1 m on `/odom`. The robot
+   stays up, and `fell_over` stays ACCEPTED in every verdict.
+3. **Push.** `ExternalWrenchPlugin` applies 600 N on +y at the pelvis for 0.3 s.
+   `fell_over` must leave ACCEPTED, and the intervention must become something other
+   than CONTINUE.
+
+The harness also asserts, in step 1, that the depth cloud has no point within 0.5 m of
+the lens (the robot is hidden), that the floor is about 1.9 m at the centre, and that
+upper rows are farther than lower ones (the image is not flipped). Before the push it
+asserts the pelvis is more than 1 m from the wall, so a fall is the push's.
+
+Results on the dev PC (2026-12-09):
+- **Repeated runs.** 10/10 PASS on the final stack. Earlier soaks found three flakes,
+  each fixed and described below:
+  - the monitor started on a fallen robot (health gate);
+  - the harness read `/odom` before its first message;
+  - a 2.8 m walk ended within 1 m of the old wall at x 4 m (now at x 6 m).
+- **Cloud.** Nearest point 1.30–1.33 m, centre 1.73–1.85 m, upper rows about 2.6 m against lower about 1.4 m.
+- **Walk.** 2.09–2.32 m in the final soak, 1.81–2.83 m over all soaks. The pelvis is at x ≤ 2.62 at the push; the wall face is at 5.95.
+- **Push.** `fell_over` VIOLATED, verdict VIOLATED, intervention ABORT.
+- **Build check.** `check_walk.py` stands 10 s and walks 2.20 m in 5 s.
+- **Standing drift.** Under ROS control the robot drifts about 0.07 m/s at zero
+  command, against about 0.04 m/s stepping MuJoCo directly. Suspected cause: the policy
+  reads state over DDS on a wall-clock timer. Not measured.
+- **Not ported.** The halt-on-stream-stop check (the robot stops when the UDP stream
+  stops) from the earlier host harness.
+
+## Gotchas that shaped the stack
+
+- **Unitree inputs.** `unitree_sdk2py` is not on PyPI, and a pip install from git drops
+  its `g1/`, `b2/` and `h1/` (no `__init__.py`). The image uses a pinned checkout on
+  `PYTHONPATH`, the commit the dev PC runs.
+- **Point-cloud QoS.** `depth_image_proc` publishes best-effort on Humble, but the
+  monitor subscribes reliable. A stock `topic_tools relay` with `qos_overrides`
+  republishes it.
+- **Startup order.** The sim runs from launch, so the robot has fallen before the policy
+  is up. `policy_node` commands the stand pose, calls `reset_world` to the `stand`
+  keyframe, and marks itself healthy only after 2 s upright under the policy. `loco` and
+  `monitor` wait on that, because otherwise `fell_over` latches at startup. An earlier
+  version marked itself healthy at the reset and published nothing before it; 1 run in
+  10 then started the monitor on a robot that was down.
+- **Wrench body name.** `ExternalWrenchPlugin` reads the body name from
+  `wrench.header.frame_id`, and the force is in the body frame.
+- **Network.** `archive.ubuntu.com` gives hash mismatches from this network. The image
+  uses the `il.` mirror, no by-hash, and retries.
+
+## Known limits
+
+- **`/path_manager/status` is a stand-in in `harness.py`** (walk + push), published as
+  `AUTOMATIC` / `following`. It is real under `docker-compose.nav.yml`.
+- **The navigator runs without `control_layer`** (manual/auto arbiter, E-STOP) and without
+  a head: `cf_dwa_move`, the host's preferred planner, and `path_seek` recovery are not
+  exercised. The pc checkout is whatever `${AWESOME_HUMANOID}/pc` holds (here
+  `pilot/ansible-deploy` with uncommitted docs changes, at pc 1.0.6 `dev` + those).
+- **`/odom` comes from mujoco_ros2_control's free joint.** Its twist linear is in the
+  world frame and its angular in the body frame. The real sportmode odom bridge may
+  differ. The monitor's `fell_over` uses only the pose.
+- **The depth cloud excludes the robot's own body.** Robot geoms are hidden from the
+  camera, so the cloud never contains the robot, which a real head camera can see. Sky
+  pixels come back at the far plane.
+  The cloud is raw optical points from a camera pitched 40° down, which is what the pc
+  publishes at the neutral head pose. The monitor's `real_g1` remap does not undo that
+  pitch.
+- **`collision_imminent` is not verified.** Measured on the ray-cast version of this
+  camera, `collision_risk` fires only within about 0.3 m of the pelvis.
+- **Viewer is opt-in.** Headless by default; `docker-compose.view.yml` opens it (see Run).
+- **Arms.** They are held at 0 by stiff position actuators. Velocity is accepted in any
+  FSM state.
+- **Untested here.** `g1_mode.py` (`Start()`, api 7107).
+- **Not simulated.** Livox lidar and IMU, `rt/lowstate`, hands.
+
+## Next
+
+1. Soak the navigator check (5 runs so far); GPU rendering needs the NVIDIA container toolkit on the host.
+2. A `collision_imminent` scenario that walks toward `scene.yaml`'s wall (x 6 m).
+3. Livox: `Mujoco3dLidarPlugin` publishes PointCloud2, possibly with config alone
+   (untested).

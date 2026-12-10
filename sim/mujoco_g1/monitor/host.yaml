@@ -1,0 +1,10 @@
+# Skill monitor 1.0.0 host config for the MuJoCo G1 (skill_monitor/host_config.py).
+# Same topic names as the real stack; only the source differs (see ../README.md).
+interface: 1
+adapter: real_g1
+spec: formulas_g1.json
+tick_hz: 1.0
+inputs:
+  odom:   {topic: /odom}                    # mujoco_ros2_control free-joint odom (real: sportmode_odom_bridge)
+  points: {topic: /depth_anything/points}   # CameraPlugin depth -> depth_image_proc (real: pc Depth-Anything)
+  status: {topic: /path_manager/status}     # STAND-IN from harness.py (real: pc path manager)

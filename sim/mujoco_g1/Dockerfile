@@ -1,0 +1,87 @@
+# G1 MuJoCo sim, two images from one file (context: this directory):
+#   --target sim     mujoco_ros2_control + stock plugins + depth_image_proc (C++, apt)
+#   --target policy  Unitree's walking policy + the DDS "loco" service (+ runs the robot's
+#                    loco_server.py, mounted read-only from awesome-humanoid)
+# Upstream inputs are pinned and checked here, never copied into this repo.
+ARG UNITREE_ROS_SHA=d105bfb99549b9fcac80bee979fb5bbefde906f9
+ARG RL_GYM_SHA=fb7514ad38fd7d0bb7761beda6c244befa61f9d6
+ARG POLICY_SHA256=cf668f75b90d1abf73d2b87612a6e76bccc61ff7e083b63582d3f6aaa3c1759d
+# = mujoco_vendor's MuJoCo in ros-humble-mujoco-ros2-control 0.1.4
+ARG MUJOCO_VERSION=3.12.0
+# unitree_sdk2py 1.0.1 is not on PyPI; this is the commit the dev PC runs.
+ARG UNITREE_SDK_SHA=4eadcf6ba0cc822501ff2f1766be637c0fb7f229
+
+FROM ros:humble AS base
+# archive/security.ubuntu.com return "Hash Sum mismatch" from this lab's network.
+# Even the mirror flakes (by-hash index mismatches): no by-hash, and retry the update.
+RUN sed -i 's#http://archive.ubuntu.com#http://il.archive.ubuntu.com#; s#http://security.ubuntu.com#http://il.archive.ubuntu.com#' /etc/apt/sources.list \
+    && echo 'Acquire::By-Hash "no"; Acquire::Retries "5";' > /etc/apt/apt.conf.d/80sim-net \
+    && printf '#!/bin/sh\nfor i in 1 2 3 4 5; do apt-get update && exit 0; sleep 10; done; exit 1\n' > /usr/local/bin/apt-update \
+    && chmod +x /usr/local/bin/apt-update
+
+FROM base AS assets
+ARG UNITREE_ROS_SHA
+ARG RL_GYM_SHA
+ARG POLICY_SHA256
+ARG MUJOCO_VERSION
+RUN apt-update && apt-get install -y --no-install-recommends python3-pip curl \
+    && rm -rf /var/lib/apt/lists/* && pip3 install --no-cache-dir mujoco==${MUJOCO_VERSION}
+RUN git clone --filter=blob:none --no-checkout https://github.com/unitreerobotics/unitree_ros.git /src \
+    && cd /src && git sparse-checkout set robots/g1_description && git checkout ${UNITREE_ROS_SHA} \
+    && mkdir -p /opt/g1 && cp -r robots/g1_description/meshes /opt/g1/ \
+    && cp robots/g1_description/g1_29dof_lock_waist_rev_1_0.xml /opt/g1/g1.xml && rm -rf /src
+RUN curl -fsSL -o /opt/g1/motion.pt \
+      https://raw.githubusercontent.com/unitreerobotics/unitree_rl_gym/${RL_GYM_SHA}/deploy/pre_train/g1/motion.pt \
+    && echo "${POLICY_SHA256}  /opt/g1/motion.pt" | sha256sum -c -
+COPY make_scene.py scene.yaml /build/
+RUN cd /opt/g1 && python3 /build/make_scene.py g1.xml /build/scene.yaml /opt/g1/scene.xml /opt/g1/g1.urdf
+
+FROM base AS sim
+RUN apt-update && apt-get install -y --no-install-recommends \
+      ros-humble-mujoco-ros2-control ros-humble-mujoco-ros2-control-plugins \
+      ros-humble-ros2-controllers ros-humble-depth-image-proc ros-humble-topic-tools \
+      libegl-mesa0 libgl1-mesa-dri \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=assets /opt/g1 /opt/g1
+COPY ros /app/ros
+# Headless: the camera plugin renders through EGL (Mesa, no GPU needed).
+ENV MUJOCO_GL=egl EGL_PLATFORM=surfaceless
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec ros2 launch /app/ros/sim.launch.py"]
+
+# Viewer panel (Fit / show robot) beside the MuJoCo window; docker-compose.view.yml.
+FROM base AS panel
+RUN apt-update && apt-get install -y --no-install-recommends python3-tk xdotool \
+    && rm -rf /var/lib/apt/lists/*
+COPY viewer_panel.py /app/
+RUN python3 /app/viewer_panel.py --selftest
+CMD ["python3", "/app/viewer_panel.py"]
+
+FROM base AS policy
+ARG MUJOCO_VERSION
+ARG UNITREE_SDK_SHA
+RUN apt-update && apt-get install -y --no-install-recommends python3-pip \
+      ros-humble-mujoco-ros2-control-msgs \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.1 \
+    && pip3 install --no-cache-dir "numpy<2" mujoco==${MUJOCO_VERSION} pytest cyclonedds==0.10.2
+# A checkout on PYTHONPATH, not a pip install: its g1/b2/h1 dirs have no __init__.py, so
+# setup.py's find_packages drops them and `import unitree_sdk2py` fails.
+RUN git clone --filter=blob:none --no-checkout https://github.com/unitreerobotics/unitree_sdk2_python.git /opt/unitree_sdk2_python \
+    && git -C /opt/unitree_sdk2_python checkout ${UNITREE_SDK_SHA} && rm -rf /opt/unitree_sdk2_python/.git
+ENV PYTHONPATH=/opt/unitree_sdk2_python
+COPY --from=assets /opt/g1 /opt/g1
+COPY walk_policy.py loco_service.py policy_node.py check_walk.py test_*.py /app/
+COPY ros /app/ros
+WORKDIR /app
+# The scene + policy must walk before this image exists.
+RUN python3 check_walk.py /opt/g1/scene.xml /opt/g1/motion.pt && python3 -m pytest -q test_*.py
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u policy_node.py"]
+
+# awesome-humanoid's pc navigator (path_manager + movement_layer), mounted :ro at run time.
+FROM policy AS nav
+RUN apt-update && apt-get install -y --no-install-recommends \
+      ros-humble-grid-map-msgs python3-scipy python3-opencv \
+      python3-tk python3-pil python3-pil.imagetk psmisc \
+ && rm -rf /var/lib/apt/lists/*
+COPY nav /app/nav
+RUN cd /app/nav && python3 -m pytest -q -p no:cacheprovider test_nav_config.py

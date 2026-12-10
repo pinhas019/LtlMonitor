@@ -1,0 +1,89 @@
+# Skill monitor 1.0.0 watching the awesome-humanoid robot stack walk a MuJoCo G1.
+# Everything runs in containers; nothing on the host but docker.
+#
+#   cd sim/mujoco_g1
+#   docker compose build
+#   docker compose up --abort-on-container-exit --exit-code-from harness   # PASS = exit 0
+#   docker compose up sim policy loco monitor                              # just run it
+#
+#   sim      mujoco_ros2_control (headless) + stock plugins + depth_image_proc
+#            -> /odom, /joint_states, /depth_anything/points; ExternalWrench service
+#   policy   Unitree's walking policy -> /position_controller/commands; serves DDS "loco"
+#   loco     awesome-humanoid robot/src/loco_server.py, UNCHANGED, mounted read-only
+#            (UDP <3f> in -> LocoClient over DDS on lo, like the real control node)
+#   monitor  skill-monitor/robot (1.0.0 host-config image), monitor/host.yaml
+#   harness  status stand-in + walk + push, asserts the verdicts
+#
+# Isolation: ROS domain 42 localhost-only (0 is the lab's and reaches Thor; 77 is the
+# episode viewer's), unitree DDS on lo, domain 7. policy_node refuses domain 0 / LAN.
+# Fast DDS shared memory: every container runs as one user (SHM does not cross users: a
+# root container discovers the others' topics and never receives their data) and they
+# share ONE private IPC namespace, the sim's. Not `ipc: host`: with it 1 run in 3 hung,
+# with stale fastrtps segments of killed participants in the host's /dev/shm (suspected
+# cause, not proven). A fresh namespace per `up` starts clean. Cost: a ROS tool on the host discovers the stack's
+# topics but gets no data; use `docker compose run --rm --no-deps harness ros2 ...`.
+
+x-ros: &ros
+  network_mode: host
+  ipc: "service:sim"
+  user: "${SIM_UID:-1000}:${SIM_GID:-1000}"
+  environment: &env
+    ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-42}"
+    ROS_LOCALHOST_ONLY: "1"
+    HOME: /tmp
+    PYTHONUNBUFFERED: "1"
+    LOCO_DDS_DOMAIN: "7"
+    LOCO_UDP_PORT: "18891"
+
+services:
+  sim:
+    <<: *ros
+    ipc: shareable
+    build: {context: ., target: sim}
+    image: skill-monitor/g1-sim:${TAG:-dev}
+
+  policy:
+    <<: *ros
+    build: {context: ., target: policy}
+    image: skill-monitor/g1-policy:${TAG:-dev}
+    depends_on: [sim]
+    # Healthy once it has reset the sim to "stand" and the policy holds it: the monitor
+    # must not start on the robot lying where it fell before the policy came up.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/g1_policy_walking"]
+      interval: 1s
+      retries: 120
+
+  loco:
+    <<: *ros
+    image: skill-monitor/g1-policy:${TAG:-dev}
+    environment:
+      <<: *env
+      CONFIG_DIR: /awesome-humanoid/config
+    volumes:
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/robot:/awesome-humanoid/robot:ro"
+      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+    working_dir: /awesome-humanoid/robot
+    command: ["python3", "-u", "src/loco_server.py", "--iface", "lo",
+              "--domain", "7", "--port", "18891"]
+    depends_on:
+      policy: {condition: service_healthy}
+
+  monitor:
+    <<: *ros
+    # Built from skillMonitor deploy/feat-thor-row (f847b02, VERSION 1.0.0).
+    image: ${MONITOR_IMAGE:-skill-monitor/robot:dev}
+    depends_on:
+      policy: {condition: service_healthy}
+    volumes:
+      - "./monitor/host.yaml:/etc/skill_monitor/host.yaml:ro"
+      - "${SIM_DATA:-./var}/monitor:/data"
+
+  harness:
+    <<: *ros
+    image: skill-monitor/g1-sim:${TAG:-dev}
+    volumes: ["./harness.py:/app/harness.py:ro"]
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u /app/harness.py"]
+    depends_on:
+      loco: {condition: service_started}
+      monitor: {condition: service_started}
