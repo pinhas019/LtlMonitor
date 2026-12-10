@@ -1,0 +1,219 @@
+% Plan from the current draft (main.tex) to an RA-L submission.
+% Build: latexmk -pdf ral_plan.tex  (same texlive image as main.tex, see README.md)
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\sloppy
+\setlist{itemsep=1pt,topsep=2pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\newcommand{\tbd}[1]{\textcolor{red}{\textbf{[TBD:} #1\textbf{]}}}
+\newcommand{\pitem}[2]{\subsection*{#1\quad\normalfont\small\itshape #2}}
+\newcommand{\lbl}[1]{\textbf{#1}}
+
+\title{From the \textsc{SkillMon} draft to an RA-L submission\\[2pt]
+\large Plan, evidence and open decisions}
+\author{\tbd{authors}}
+\date{10 December 2026}
+
+\begin{document}
+\maketitle
+
+\noindent The draft (\texttt{main.pdf}, built from \texttt{paper/main.tex} on branch
+\texttt{paper/ral-draft}) marks every unfinished place in red \tbd{\dots}. Where an item of
+this plan fills it, the tag names the item (P1--P9); the front-matter TBDs (authors, date,
+editor) are filled at submission. All numbers here come from the paper's generated tables
+(\texttt{paper/experiments/make\_tables.py}) as of this date.
+
+\section{Where the draft stands}
+
+\begin{itemize}
+\item \lbl{What it shows.} A monitor that reads only raw sensor topics flags 121 of 129
+  failed simulated G1 grasp episodes, offline. The end of the recording plus the spec's own
+  end-of-episode check already flag 120, so the value it shows is the \emph{cause and its
+  time}, not detection. In 33 of the 53 bottle falls it reports the grasp going away within
+  a second of the fall ($-0.7$ to $+0.5$\,s against the simulator's record of the fall, used
+  as a label only), and 0.6--1.9\,s before the episode ends: the contacts see a fall at
+  about the time it happens, not earlier.
+\item \lbl{What the agreement numbers are made of.} Lenient cause agreement (103/129) is 41
+  grasp losses, 48 silences at the end of the recording and 14 \textsc{Reach} timeouts that
+  fire at the 25\,s horizon; only the 41 are causes found before the recording ended.
+  Exact agreement (28/129) is 14 tie-breaks between two silent streams and the same 14
+  horizon timeouts, so it carries no diagnostic information on this data.
+\item \lbl{First false-alarm data point.} The 7 human rejects passed the harness's automatic
+  test (grasp held to the end, bottle lifted 25--33\,cm) and none raises any fault (0 of 7).
+  Caveat: ``glitching'' may mean the simulated physics itself was wrong.
+\item \lbl{Known false-alarm risk.} 6 of the 42 grasp-loss faults are slips the hand recovered
+  from. In the 3 that ended in a fall, the slip came 0.9--5.2\,s before the fall.
+\item \lbl{What it does not show.} No false-alarm rate (every evaluated episode failed), no
+  second skill or robot (the paper's actual claim), no view of the bottle (camera content is
+  not used yet), no learned baseline, no live run, no held-out data.
+\item \lbl{Verdict.} Not an RA-L paper yet. P1--P3 make it credible; P4--P5 make it strong.
+\end{itemize}
+
+\section{RA-L constraints}
+Fetched 10 December 2026 from the RA-L information-for-authors page (ieee-ras.org).
+
+\begin{itemize}
+\item \lbl{Length.} Six pages in two-column IEEE format \emph{including figures and
+  references}, plus up to two extra pages at \$175 each, eight at most. The draft is 7 pages
+  with E1, E3 and E4 still empty, so it must shrink or pay. \tbd{page budget, D2}
+\item \lbl{Review.} Double-anonymous. The detailed rules page was not read; expect to
+  anonymise authors, lab, repository links and self-citations. \tbd{read the rules and
+  anonymise, P9}
+\item \lbl{Keywords.} All four in the draft are on the RA-L keyword list. The rule that the
+  first two must come from that list was taken from a summary of the page, not read
+  verbatim. \tbd{confirm}
+\item \lbl{Abstract length.} No limit found on the author page; the draft's abstract is about
+  240 words. \tbd{check the RA-L FAQ and submission checklist}
+\item \lbl{Deadlines.} Submission is open all year. An accepted letter can be presented at a
+  conference by transfer within 270 days of acceptance; the transfer windows (IROS 2027
+  until 30 April 2027, Humanoids 2027 until 30 June 2027) close on \emph{acceptance}, not
+  submission, so a target conference means submitting earlier by the review time (not
+  checked). \tbd{target submission date}
+\item \lbl{Template.} Switch to IEEEtran v1.8b and \texttt{IEEEtran.bst} (the draft uses
+  v1.7a and \texttt{ieeetr.bst}).
+\end{itemize}
+
+\section{Plan items}
+Each item gives the reviewer objection it removes, what it depends on, and the result that
+would change the paper. Effort and dates are \tbd{to agree}.
+
+\pitem{P1 --- False alarms on the 93 successful episodes}{highest value, cheapest}
+\begin{itemize}
+\item \lbl{Objection removed:} ``a monitor that always says failure scores the same''.
+\item \lbl{Depends on:} the raw streams of the 93 successes. They are not on the evaluation
+  PC; the labels point at \texttt{g1\_isaac\_option/rl\_results} on the recording machine.
+  \tbd{locate them}
+\item \lbl{Precondition:} decide the split with P4 before anything runs. Once all 93 are
+  evaluated, none is unseen.
+\item \lbl{Protocol:} these are the only episodes the spec's author has not seen. Freeze the
+  hand-written and generated specs, the adapter and the engine at one recorded commit,
+  evaluate once, and report whatever comes out. Any tuning afterwards needs new data (P6).
+\item \lbl{Changes the paper:} a false-alarm rate and precision, each false alarm analysed by
+  cause; slips are the known candidate.
+\end{itemize}
+
+\pitem{P2 --- E3: the camera sees the bottle}{}
+\begin{itemize}
+\item \lbl{Objection removed:} ``it cannot see the task object; falls are inferred from the
+  hand or from the recording ending''.
+\item \lbl{Depends on:} the camera APs already declared in the spec (\texttt{bottle\_visible},
+  \texttt{bottle\_upright}, \texttt{bottle\_in\_hand}, \texttt{bottle\_lifted}), evaluated
+  by classic vision and/or a vision-language model.
+\item \lbl{Changes the paper:} falls, pushes and lifts get named causes, so exact agreement
+  becomes meaningful (today no cause can name a fall); tests whether the 7 rejects are
+  flagged without new false alarms; enables the full success condition and the latch
+  $\mathbf{G}(\mathit{held\_high} \rightarrow \mathbf{G}\,\mathit{lifted})$ (P8).
+\end{itemize}
+
+\pitem{P3 --- E1: same engine, another skill or robot}{}
+\begin{itemize}
+\item \lbl{Objection removed:} ``skill- and robot-agnostic is claimed but shown on one skill and
+  one simulated robot''.
+\item \lbl{Depends on:} a navigation spec, adapters for the real G1 and for MuJoCo or Isaac,
+  with the engine and its image unchanged; D5.
+\item \lbl{Changes the paper:} earns ``skill-agnostic'' in the title and contribution 1 (D3).
+\end{itemize}
+
+\pitem{P4 --- A learned baseline on the same data}{}
+\begin{itemize}
+\item \lbl{Objection removed:} ``no comparison with FAIL-Detect, Sentinel or AHA''.
+\item \lbl{Candidate:} a FAIL-Detect-style score over observable inputs and outputs, the
+  closest of these to black-box.
+\item \lbl{Conflict with P1:} it trains on successful episodes, the same 93 that P1 keeps
+  unseen. Split them before P1 runs (train on part, evaluate both methods on the rest plus
+  the failures), or record more successes (P6).
+\item \lbl{Changes the paper:} ``a spec instead of training data'' is measured, not argued.
+\end{itemize}
+
+\pitem{P5 --- Live run and overhead (E4)}{}
+\begin{itemize}
+\item \lbl{Objection removed:} ``offline replay only; the determinism claim is unscoped''.
+\item \lbl{Depends on:} the evaluator consuming the clock's ticks and a late-sample policy
+  (P7); all episodes played through the ROS services and compared with the replay; one run
+  on the real G1.
+\item \lbl{Changes the paper:} per-tick latency and CPU on the robot computer, matching
+  live/replay verdicts, and a real-robot result for the conclusion.
+\end{itemize}
+
+\pitem{P6 --- New data and repeat runs}{}
+\begin{itemize}
+\item \lbl{Objection removed:} ``the spec's author saw the labels; no held-out split; the
+  generated spec is one run of one model''.
+\item \lbl{Work:} record fresh episodes after the freeze; repeat spec generation (several
+  runs, at least two models) and report the spread; test a single sensor going silent
+  (today five topics share one record's stamps).
+\end{itemize}
+
+\pitem{P7 --- Engine fixes the paper discloses as gaps}{stopped-stack fix deferred until the camera adapter exists (decided 30 Nov 2026)}
+\begin{itemize}
+\item \lbl{Work:} report a stopped stack as one cause (first silent source as detail) instead of
+  racing two modes; reject a non-deterministic automaton at load; enforce the formula
+  fragment; define a late-sample policy for the live evaluator.
+\item \lbl{Changes the paper:} small, but each removes a TBD and a caveat.
+\end{itemize}
+
+\pitem{P8 --- A property with real temporal structure}{latch deferred until the camera adapter exists (decided 30 Nov 2026)}
+\begin{itemize}
+\item \lbl{Objection removed:} ``the automata are not needed by this case study''.
+\item \lbl{Work:} express \textsc{Hold}'s grasp-lost check in LTL and cross-check Spot against
+  the phase machine on the 129 episodes; after P2, add the latch.
+\item \lbl{Changes the paper:} shows where the automata matter, or makes the formal section
+  say honestly that the phase machine does the work.
+\end{itemize}
+
+\pitem{P9 --- Submission mechanics}{}
+\begin{itemize}
+\item Anonymise; cut to the page budget; current template and bibliography style; check the
+  abstract limit; fill authors and dates only for the camera-ready version.
+\end{itemize}
+
+\section{Stop condition (proposed)}
+If, after P1 and P2, \emph{either} the false-alarm rate on the 93 successes is high and the
+cause is the spec's design rather than a fixable rule \tbd{threshold, D6}, \emph{or} with the
+camera the monitor still cannot name falls better than the contact-loss proxy, then this is
+not an RA-L paper: target a workshop, or a runtime-verification venue with a formal focus
+(the clocked semantics and the phase machine as a monitor).
+
+\section{Decisions}
+\begin{description}[leftmargin=2.2em,style=sameline]
+\item[D1] Keep or cut the paragraph on the language-model-generated spec (one run, one
+  model, same verdict on all 129)?
+\item[D2] Page budget: 6 pages, or pay for 7--8? First candidates to cut: the
+  exact-agreement paragraph, the generated-spec paragraph (D1), Related Work.
+\item[D3] Decided 30 Nov 2026: keep the title and earn it. P3 earns ``skill-agnostic'';
+  ``failure detection'' is earned by P1 and P2. Open: the fallback if P1 or P2
+  disappoints --- narrow the title to cause reporting?
+\item[D4] Submit a workshop version of the current draft while P1--P3 run?
+\item[D5] Does the real G1 hand publish contact forces comparable to the simulated ones?
+  (P3 and P5 depend on it.)
+\item[D6] The stop-condition thresholds.
+\item[D7] Cite the group's own prior or companion work? Under double-anonymous review it is
+  cited in the third person or withheld.
+\item[D8] Is it acceptable to use the superseded simulator-state run \emph{only} as a timing
+  label for when the bottle fell (as the draft does), given that the monitor reads raw
+  topics only?
+\end{description}
+
+\section{Proposed order}
+\begin{enumerate}
+\item P1: find the data, split it with P4, freeze, evaluate once.
+\item P2: the camera adapter, which unblocks the deferred parts of P7 and P8.
+\item P7 and P8.
+\item P3.
+\item P5.
+\item P4.
+\item P6.
+\item P9.
+\end{enumerate}
+\tbd{dates and effort}
+
+\end{document}

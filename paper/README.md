@@ -11,6 +11,12 @@ docker run --rm -u $(id -u):$(id -g) -v $PWD:/p -w /p texlive/texlive:latest-med
   latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
 ```
 
+## The RA-L plan
+
+`ral_plan.tex` is the plan from this draft to an RA-L submission (items P1..P9 that the
+draft's TBDs name, RA-L rules, stop condition, decisions D1..D8). Build it like the paper:
+`latexmk -pdf ral_plan.tex` in the same container.
+
 ## Numbers are generated, never typed
 
 ```bash
@@ -53,7 +59,7 @@ python3 paper/experiments/make_tables.py
 
 ## Adversarial review loop, round 3 (2026-12-10, for the supervisor)
 
-- `\todo{}` now renders as red **[TBD: ...]**; each TBD names the plan item (P1..P9) in `RAL_PLAN.md` that fills it.
+- `\todo{}` now renders as red **[TBD: ...]**; each TBD names the plan item (P1..P9) in `ral_plan.tex` (the RA-L plan; `RAL_PLAN.md` before 2026-12-10) that fills it.
 - Pass 1: TBDs added where gaps were unmarked (late-sample policy, generated-spec repeats, held-out data, single silent sensor, real-G1 contact forces); engineering notes rewritten for a reader. Exact agreement (28) disclosed as 14 tie-breaks + 14 Reach timeouts that fire at the 25 s horizon, so it carries no diagnostic information (script asserts both). Wording: baseline + ablation; description names the contact groups; finite-trace rationale cited once in Formal Model; adapter extractors the grasp case uses. `RAL_PLAN.md` written (RA-L rules fetched 2026-12-10: 6 pages incl. references + 2 paid, double-anonymous, keywords on the list; success streams not on this PC).
 - Pass 2: lenient 103 split (41 grasp losses / 48 end-of-recording silences / 14 horizon Reach timeouts); slips counted over all 42 grasp-loss faults (6); the 7 human rejects raise no fault (0/7, first false-alarm data point); abstract cut from ~296 to ~240 words; draft note on page 1 that P1-P9 refer to the plan; intervention TBD dropped (Limitations says shadow mode). Plan: recorded decisions honoured (title kept, latch and stack-cause fix deferred until the camera adapter), split with P4 decided before P1, all frozen at one commit, transfer windows close on acceptance, keyword and anonymity facts marked as summary/unfetched.
 - Pass 3: time reference for the falls: the superseded simulator-state run (`data/g1_grasp_failed_129_simstate_reference.csv`, from 06c9138) is used only as a label of when the bottle fell; the 33 held grasp losses come -0.7..+0.5 s from it, the 3 fall slips 0.9-5.2 s before it. Rejects described as "passed the harness's automatic test" (held to the end, lifted 25-33 cm), counted both as misses and as the 0/7 data point. Intro contrast scoped to Ogma, the one tool checked. All TBDs except front matter carry a plan tag. Plan: D7 (own companion work under double-anonymous review), D8 (simulator record as timing label).
