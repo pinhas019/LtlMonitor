@@ -87,7 +87,7 @@ manual/auto arbiter:
 
 ```bash
 C="-f docker-compose.yml -f docker-compose.nav.yml -f docker-compose.operator.yml -f docker-compose.view.yml"
-docker compose $C up -d sim policy loco monitor nav movement control navgui console
+docker compose $C up -d sim policy loco monitor nav movement control navgui console panel
 docker compose $C --profile check run --rm harness     # scripted check, GUIs not needed
 docker compose $C down
 ```
@@ -121,9 +121,12 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   machine`, `mkdir: cannot create directory '/awesome-humanoid/pc/local': Read-only file
   system`, and the watchdog's `no agent certificate pin`, which is the safety gate refusing.
   The running stack is unaffected.
-- **Closing.** Use `docker compose $C down`, not the windows' close buttons. Seen once
-  (2026-12-10, after 14.5 h up): the GUIs were closed, and 3 s later the sim's
-  `ros2_control_node` segfaulted (exit -11). Restart with the `up -d` line above.
+- **Viewer panel.** `panel` (in `docker-compose.view.yml`, `viewer_panel.py`) opens a small
+  "Viewer" window: it shows the robot and fits the camera on start, then **Fit scene**
+  (the viewer's Ctrl+A) and **Show/hide robot** (key 3). It presses the viewer's keys
+  with xdotool; MuJoCo is unchanged.
+- **Closing.** Use `docker compose $C down`, not the windows' close buttons: closing the
+  MuJoCo window stops the sim, and `ros2_control_node` segfaults on the way out (seen twice). Restart with the `up -d` line above.
 - **Joint states.** `/joint_states` (about 430 Hz) and `/odom` come from the sim:
   `docker exec -it mujoco_g1-sim-1 bash -lc 'source /opt/ros/humble/setup.bash; ros2 topic echo /joint_states --field position'`
   (`ros2 topic hz /joint_states` for the rate). Joint names, positions, velocities and efforts

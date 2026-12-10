@@ -13,3 +13,14 @@ services:
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
+  # Fit scene / show-hide robot buttons for the viewer (presses its keys via xdotool).
+  panel:
+    build: {context: ., target: panel}
+    image: skill-monitor/g1-panel:${TAG:-dev}
+    user: "${SIM_UID:-1000}:${SIM_GID:-1000}"
+    environment:
+      DISPLAY: "${DISPLAY:-:1}"
+      XAUTHORITY: /tmp/.Xauthority
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
