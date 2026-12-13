@@ -50,9 +50,8 @@ docker compose down                                                  # close it
 ```
 
 The robot's geoms are in group 3 so the depth camera does not see them; the viewer draws
-groups 0–2 by default, so **press `3` to show the robot**. The viewer renders in software
-(Mesa llvmpipe: the host's NVIDIA container toolkit is not installed, the `nvidia` docker
-runtime points at a missing binary). Uncapped, llvmpipe's threads starved the stack: in
+groups 0–2 by default, so **press `3` to show the robot**. Without
+`docker-compose.gpu.yml` the viewer renders in software (Mesa llvmpipe). Uncapped, llvmpipe's threads starved the stack: in
 both runs that showed the robot it fell ~2 s later and the sim once segfaulted (exit -11).
 The overlay caps it at `LP_NUM_THREADS=2` (`SIM_GL_THREADS`): with the robot shown the
 navigator circle then PASSed (1 run). If the X server refuses the container, run
@@ -130,10 +129,16 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   `-f docker-compose.gpu.yml` to every compose command: the sim renders the camera through
   the NVIDIA EGL driver and `depth` runs a CUDA torch build (`TORCH_INDEX=cu126`, image
   `g1-depth-gpu`, 9.4 GB; the pc's script picks cuda by itself). Without the overlay the
-  stack stays CPU-only. GPU rates: not measured yet.
+  stack stays CPU-only. Measured 2026-12-10 (RTX 3070 Ti, toolkit 1.20.2): camera 7.9 Hz,
+  Depth Anything cloud 7.4 Hz, host load 4.6 (CPU-only: 2.6 Hz, 0.7 Hz, load 21).
 - **Standing still.** Unitree's policy never stops stepping and its steps wander (5.6 m
   in 3 min at zero command). At zero command `policy_node.PoseHold` steers it back to
   where it stopped: 1.7 cm in 60 s afterwards (heading still drifts ~0.14 rad/min).
+  It still **steps in place**: the checkpoint's gait clock never stops. Tried offline
+  (2026-12-10) and rejected: a PD stand at the policy's pose falls in ~1 s, also with
+  ankle tilt feedback (gains 0.5-20, rate damping 0-0.3; the 2x40 Nm/rad ankles vs
+  m g h ~230 Nm/rad); freezing the gait clock thrashes the legs and drifts metres. A true
+  stand needs a policy trained to stand still or a balance controller.
 - **Sim restarts.** The sim publishes `/path_manager/reset_odom_origin` 15 s after it
   starts, so a running navigator re-snaps to the robot's new (0,0) instead of steering to
   stale goals (seen: it walked in circles). Torch runs on 1 thread (it took 400% CPU and the
@@ -272,7 +277,7 @@ Results on the dev PC (2026-12-09):
 
 ## Next
 
-1. Soak the navigator check (5 runs so far); GPU rendering needs the NVIDIA container toolkit on the host.
+1. Soak the navigator check (5 runs so far) on the GPU overlay; AUTO on the GPU is not tested yet.
 2. A `collision_imminent` scenario that walks toward `scene.yaml`'s wall (x 6 m).
 3. Livox: `Mujoco3dLidarPlugin` publishes PointCloud2, possibly with config alone
    (untested).
