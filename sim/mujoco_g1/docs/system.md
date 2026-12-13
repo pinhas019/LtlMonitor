@@ -81,6 +81,19 @@ stand-up are logged with z, gravity, the worst leg tracking
 error and the FSM posture. A map is a `maps/<name>.yaml` (boxes,
 cylinders, `yaw_deg`, `floor` colours) and is built into the image.
 
+**Where the viewer and panel run.** Everything runs in docker; only the windows are drawn on the
+host's X display (`/tmp/.X11-unix` mounted, `xhost +SI:localuser:<you>`).
+- The MuJoCo window is MuJoCo's own `simulate` viewer, started by `mujoco_ros2_control` inside the
+  `sim` container (`SIM_HEADLESS=false` in `docker-compose.view.yml`). It shows the one model that
+  `ros/sim.launch.py` loaded: `<map>_sim.xml`, the map's scene from `make_scene.py` (G1, floor,
+  walls, the MID-360 plugin). Its own File > Load / drag-and-drop is not used: a model loaded
+  that way has no ros2_control or sensors attached.
+- The "Viewer" panel is a separate Tk app in the `panel` container (`viewer_panel.py`), outside
+  MuJoCo. It loads nothing itself: Fit and Show/hide robot press the viewer's keys with
+  `xdotool`; Reset robot and Load map are ROS messages to the sim. Load map picks a name from the
+  maps baked into the sim image (`/opt/g1/maps.yaml`, built from `maps/*.yaml`), and
+  `ros/sim_loop.sh` restarts the sim process on that map's `<map>_sim.xml`.
+
 ## 2. What runs, and what is real
 
 | part | where | real (release code, unchanged) | simulated / swapped |
@@ -265,6 +278,12 @@ saturated there, as the firmware saturates. The console stick sends up to 3 m/s
   lock -> damp -> 500 paused, sagged, stood again. The speed mode is stored but has no effect, because the policy saturates at 1 m/s.
   The agent's `fsm_get` reads `speed_mode=` from `--status`, which `g1_mode.py` never prints,
   so it is `None` on the robot too.
+  Mapping (`LocoState.posture()`): 500/801/802 walk; 1 damp; 0 zero (= damp); 4 lock, and so are
+  2 squat, 3 sit, 200 start and any other id (their motions are not modelled). The arms keep
+  their pose in every posture, and standing up from damp/lock is the reset to the `stand`
+  keyframe, not a stand-up motion. The path: console -> `lib/g1_mode.py` -> LocoClient -> DDS
+  service `loco` (api 7101) -> `LocoState` in the `policy` container -> `policy_node.py` reads
+  `posture()` every tick and writes the leg targets.
 - E-STOP needs sudo and docker in the `g1` container, which it does not have.
 
 **The lidar sees only the static scene.** Moving objects and the robot's own arms are
