@@ -225,8 +225,10 @@ that time resets again. Only the very first start exits on a fall.
 pose is `None`. If the first scan arrives before the first odometry message, or a scan
 lands in an odometry gap over 0.5 s, the next `merged()` raises `TypeError: cannot unpack
 non-iterable NoneType` and `lidar_input` dies. The fix belongs in awesome-humanoid-pc: also
-clear when the newest pose is valid and an older one is `None`. Until then, re-select
-"livox lidar" in the app's Setup tab.
+clear when the newest pose is valid and an older one is `None`. The sim avoids triggering it: the
+MID-360 emulator sends no scans while `/odom` is more than 0.2 s old, so a map switch
+leaves a gap with no scans at all. If it dies anyway, re-select "livox lidar" in the
+app's Setup tab.
 
 **Command saturation.** The policy was trained on ±1 m/s and ±1 rad/s. Commands are
 saturated there, as the firmware saturates. The console stick sends up to 3 m/s

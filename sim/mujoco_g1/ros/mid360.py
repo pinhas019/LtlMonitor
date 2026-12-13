@@ -16,6 +16,7 @@ Sensor (Livox MID-360 spec): FOV 360 x (-7..+52) deg in its own frame, range 0.1
 range noise 2 cm (1 sigma); 200k pts/s at 10 Hz (MID360_* env to change). Rays are drawn
 at random within the FOV each scan: the MID-360's pattern is non-repetitive.
 """
+import time
 import math
 import os
 
@@ -118,7 +119,7 @@ def main():
             return
         p, o = m.pose.pose.position, m.pose.pose.orientation
         w["qpos"][w["fadr"]:w["fadr"] + 7] = (p.x, p.y, p.z, o.w, o.x, o.y, o.z)
-        state["stamp"] = m.header.stamp
+        state["stamp"], state["rx"] = m.header.stamp, time.monotonic()
 
     def on_joints(m):
         if w["lidar"] is None:
@@ -128,7 +129,11 @@ def main():
                 w["qpos"][w["jadr"][name]] = q
 
     def tick():
-        if state["stamp"] is None:
+        # No scans while the sim is not running (a map switch restarts it for a few s):
+        # the robot is not anywhere then. It also keeps the pc release's lidar_input
+        # (1.0.27) alive: a scan without fresh odometry followed by one with it crashes
+        # its Accumulator (docs/system.md). ponytail: 0.2 s, i.e. ~90 missed /odom msgs.
+        if state["stamp"] is None or time.monotonic() - state["rx"] > 0.2:
             return
         xyz = w["lidar"].scan(w["qpos"])
         data = np.column_stack([xyz, np.full(len(xyz), 100.0, np.float32)]).astype(np.float32)
