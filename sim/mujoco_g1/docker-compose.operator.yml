@@ -32,8 +32,8 @@ x-op-env: &openv
   LOCAL_DIR: /data
   G1_LINK: local
 x-op-vol: &opvol
-  - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-  - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
+  - "${AWESOME_HUMANOID:-./var/live}/pc:/awesome-humanoid/pc:ro"
+  - "${AWESOME_HUMANOID:-./var/live}/config:/awesome-humanoid/config:ro"
   - "${SIM_DATA:-./var}/operator:/data"
 
 services:
@@ -57,8 +57,8 @@ services:
     <<: *op
     environment: {<<: [*openv, *x11]}
     volumes:
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-      - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
+      - "${AWESOME_HUMANOID:-./var/live}/pc:/awesome-humanoid/pc:ro"
+      - "${AWESOME_HUMANOID:-./var/live}/config:/awesome-humanoid/config:ro"
       - "${SIM_DATA:-./var}/operator:/data"
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
@@ -70,8 +70,8 @@ services:
     <<: *op
     environment: {<<: [*openv, *x11]}
     volumes:
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-      - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
+      - "${AWESOME_HUMANOID:-./var/live}/pc:/awesome-humanoid/pc:ro"
+      - "${AWESOME_HUMANOID:-./var/live}/config:/awesome-humanoid/config:ro"
       - "${SIM_DATA:-./var}/operator:/data"
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
@@ -82,7 +82,7 @@ services:
     image: skill-monitor/g1-nav:${TAG:-dev}
     volumes:
       - "./nav/operator_check.py:/app/operator_check.py:ro"
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
+      - "${AWESOME_HUMANOID:-./var/live}/pc:/awesome-humanoid/pc:ro"
     command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u /app/operator_check.py"]
     depends_on:
       control: {condition: service_started}
