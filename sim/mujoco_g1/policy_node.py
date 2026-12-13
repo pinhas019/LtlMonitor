@@ -280,6 +280,8 @@ def main():
         if not phase["reset"].result().success:
             raise SystemExit(f"reset_world failed: {phase['reset'].result().message}")
         if policy is None:
+            if not upright(state["z"], state["quat"]):
+                return   # state still from before the reset: wait for the upright robot
             policy, stand = WalkPolicy(policy_path), StandBalance()  # stands on the keyframe
             print("sim reset to 'stand'; policy walking", flush=True)
             return  # next tick reads post-reset state
@@ -347,8 +349,15 @@ def main():
             open(READY_FILE, "w").close()  # compose healthcheck: standing under the policy
             print("standing 2 s under the policy: ready", flush=True)
 
-    node.create_subscription(JointState, "/joint_states", on_joints, 10)
-    node.create_subscription(Odometry, "/odom", on_odom, 10)
+    # depth 1: the newest state only. With depth 10 a loaded host left the policy working
+    # through old messages: after a reset it still read the fallen robot, its tilt feedback
+    # kicked the upright one over, and every reset fell again (2026-12-13).
+    node.create_subscription(JointState, "/joint_states", on_joints, 1)
+    node.create_subscription(Odometry, "/odom", on_odom, 1)
+    # Warm the TorchScript net (its first calls are slow) before the first reset.
+    warm = WalkPolicy(policy_path)
+    for _ in range(5):
+        warm.step(np.zeros(3), np.array([1.0, 0, 0, 0]), LEG_DEFAULT, np.zeros(12), (0.0, 0.0, 0.0))
     node.create_timer(POLICY_DT, tick)
     print("policy up: loco on DDS domain", os.environ.get("LOCO_DDS_DOMAIN", "1"), flush=True)
     try:

@@ -70,7 +70,12 @@ whenever the sim restarts: it watches for /clock jumping back, because the latch
 keyframe alone left the ankles spinning at 8–10 rad/s and the robot toppled again. The
 MID-360 reloads the map from /sim/mujoco_model. Closing the MuJoCo window stops the sim
 container; MuJoCo then segfaults on its way out, in libGLdispatch, which does no harm.
-Re-falls during the 2 s stand-up are logged with z, gravity, the worst leg tracking
+The policy reads only the newest `/odom` and `/joint_states` (depth 1). With a deeper
+queue, a loaded host left it acting on the fallen state from before the reset: its tilt
+feedback kicked the upright robot over, and every reset fell again. After a reset it starts
+only once the state reads upright. Its TorchScript net loads once and is warmed up at
+start; a fresh net's first calls took 340 ms while the robot fell. Re-falls during the 2 s
+stand-up are logged with z, gravity, the worst leg tracking
 error and the FSM posture. A map is a `maps/<name>.yaml` (boxes,
 cylinders, `yaw_deg`, `floor` colours) and is built into the image.
 
