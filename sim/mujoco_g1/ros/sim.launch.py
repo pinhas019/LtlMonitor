@@ -43,5 +43,7 @@ def generate_launch_description():
     renav = TimerAction(period=15.0, actions=[ExecuteProcess(output="both", cmd=[
         "timeout", "60", "ros2", "topic", "pub", "-w", "1", "--once",
         "/path_manager/reset_odom_origin", "std_msgs/msg/String", "{data: sim-start}"])])
-    t265 = ExecuteProcess(output="both", cmd=["python3", "-u", os.path.join(HERE, "t265_odom.py")])
-    return LaunchDescription([sim, *spawners, renav, t265])
+    # SIM_T265=0 (console mode): the G1 agent's `bridge` row runs it, as on the robot
+    t265 = ([ExecuteProcess(output="both", cmd=["python3", "-u", os.path.join(HERE, "t265_odom.py")])]
+            if os.environ.get("SIM_T265", "1") != "0" else [])
+    return LaunchDescription([sim, *spawners, renav, *t265])

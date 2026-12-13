@@ -42,7 +42,7 @@ def test_fsm_roundtrip():
     assert s.on_set_fsm_id("{}")[0] == ERR_PARAM
 
 
-@pytest.mark.parametrize("domain,iface", [(0, "lo"), (1, "eth0")])
+@pytest.mark.parametrize("domain,iface", [(0, "eth0"), (1, "eth0"), (0, "wlan0")])
 def test_refuses_real_robot_network(domain, iface):
     with pytest.raises(SystemExit):
         serve(LocoState(), domain, iface)

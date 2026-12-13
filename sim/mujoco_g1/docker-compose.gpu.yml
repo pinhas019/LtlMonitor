@@ -21,3 +21,10 @@ services:
     cpuset: "${DEPTH_CPUS:-0-11}"
     environment:
       NVIDIA_DRIVER_CAPABILITIES: all
+
+  console:   # the app row's gridmap runs Depth Anything here
+    <<: *gpu
+    build: {args: {TORCH_INDEX: cu126}}
+    image: skill-monitor/g1-pc-gpu:${TAG:-dev}
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: all

@@ -60,10 +60,12 @@ class LocoState:
 
 
 def serve(state, domain, iface="lo"):
-    """Register `state` as DDS service "loco". Refuses the real robot's domain."""
-    if domain == 0 or iface != "lo":
-        raise SystemExit(f"refusing domain={domain} iface={iface}: the sim serves only "
-                         "on lo with a non-zero domain, never next to a real G1")
+    """Register `state` as DDS service "loco", on loopback only. Domain 0 is the robot's
+    (console mode: the live loco_server.py and g1_mode.py use it); on lo it cannot reach
+    a real G1, which is only ever on a LAN interface."""
+    if iface != "lo":
+        raise SystemExit(f"refusing domain={domain} iface={iface}: the sim serves only on lo, "
+                         "never next to a real G1")
     from unitree_sdk2py.core.channel import ChannelFactoryInitialize
     from unitree_sdk2py.g1.loco.g1_loco_api import LOCO_API_VERSION, LOCO_SERVICE_NAME
     from unitree_sdk2py.rpc.server import Server
