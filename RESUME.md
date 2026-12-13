@@ -42,7 +42,9 @@ SIM2REAL PLAN (user 2026-12-13: "do it all"; as close to the real system as poss
 - M1: falls now logged + auto-reset (`[policy] FELL`, tested by a forced wall fall): read the policy log to time the idle falls.
 - M8 DONE: sim MID-360 (ros/mid360.py, agent lidar row) -> /livox/lidar 10 Hz; the release's lidar_input reads it
   with its default mount knobs. Docs: sim/mujoco_g1/docs/system.md + docs/uml/ (4 diagrams, rendered).
-- Shake = motion.pt's own stepping (offline A/B: PoseHold not the cause) -> M7.
+- M7 DONE (e650a5d): the shake was the arm/waist joints' missing armature (wrist PD buzz); fixed in
+  make_scene + StandBalance -> live idle roll sd 0.01 deg, 1 mm/10 s. FSM lock/damp/zero act on the sim
+  (26f347c loco APIs). Open: the unexplained idle fall (now logged), M5 image realism.
 - M7 a locomotion policy that stands still (checked offline first: 30 s idle, cm drift, walks 0.3 m/s).
 Config: containers mount SIM_CONFIG (var/config = git archive of config a5ff6fa, 1.0.47, matches pc 1.0.24).
 
