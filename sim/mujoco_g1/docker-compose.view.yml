@@ -17,9 +17,14 @@ services:
     build: {context: ., target: panel}
     image: skill-monitor/g1-panel:${TAG:-dev}
     user: "${SIM_UID:-1000}:${SIM_GID:-1000}"
+    network_mode: host       # Reset robot / Load map: ROS topics to the sim
+    ipc: "service:sim"
     environment:
       DISPLAY: "${DISPLAY:-:1}"
       XAUTHORITY: /tmp/.Xauthority
+      ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-42}"
+      ROS_LOCALHOST_ONLY: "1"
+      HOME: /tmp
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"

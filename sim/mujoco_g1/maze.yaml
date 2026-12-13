@@ -17,3 +17,12 @@ obstacles:
   - {name: maze_east, pos: [7.0, 2.0, 0.5], size: [0.05, 3.0, 0.5], rgba: [0.75, 0.75, 0.72, 1]}
   - {name: maze_divider_a, pos: [2.0, 1.0, 0.5], size: [3.0, 0.05, 0.5], rgba: [0.8, 0.4, 0.2, 1]}
   - {name: maze_divider_b, pos: [4.0, 3.0, 0.5], size: [3.0, 0.05, 0.5], rgba: [0.8, 0.4, 0.2, 1]}
+# Augmented 2026-12-13: things in the corridors the planner must go around (each leaves
+# >= 1.2 m clear beside it; the robot's footprint is 0.5 m). A knee-high box tests what a
+# head camera / an upside-down MID-360 sees close to the floor.
+  - {name: pillar_a, type: cylinder, pos: [2.5, -0.5, 0.6], size: [0.15, 0.6], rgba: [0.2, 0.45, 0.85, 1]}
+  - {name: low_box_a, pos: [4.0, 0.45, 0.15], size: [0.25, 0.25, 0.15], rgba: [0.9, 0.8, 0.15, 1]}
+  - {name: crate_b, pos: [3.5, 2.45, 0.4], size: [0.3, 0.3, 0.4], yaw_deg: 30, rgba: [0.25, 0.65, 0.3, 1]}
+  - {name: pillar_b, type: cylinder, pos: [2.0, 1.55, 0.6], size: [0.12, 0.6], rgba: [0.2, 0.45, 0.85, 1]}
+  - {name: pillar_c, type: cylinder, pos: [2.0, 4.5, 0.6], size: [0.15, 0.6], rgba: [0.85, 0.25, 0.3, 1]}
+  - {name: crate_c, pos: [3.8, 3.5, 0.3], size: [0.25, 0.25, 0.3], rgba: [0.55, 0.35, 0.7, 1]}

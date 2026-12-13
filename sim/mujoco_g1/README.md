@@ -33,11 +33,15 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `docker-compose.console.yml` | console mode: the real `g1_console.py` + START ALL on the live code; services `live` (setup), `g1`, `console` |
 | `g1agent/` | `sim_agent.py` (the robot release's agent in a `sim` mode), `seed_local.py` (both `local.yaml`, sim cert/pin/token, expanded pc copies) |
 | `pcshim/` | `sudo` and `docker` stand-ins in the pc image: a row's `sudo docker run/exec` runs its payload in the console container |
+| `maps/`, `ros/sim_loop.sh`, `ros/map_selector.py` | extra maps; the sim's map switch (restarts only the sim process) |
 | `fetch_live.sh` | the verified live set into `var/live`, DA weights, `trav_interfaces` build, `var/g1console/` |
 | `ros/mid360.py` | the G1's MID-360 (`/livox/lidar`), ray-cast in the sim's scene; the agent's `lidar` row |
 | `test_*.py` | mocked unit tests, run at policy-image build |
 
 ## Run
+
+**Maps / reset:** the "Viewer" panel (with `docker-compose.view.yml`) has Reset robot and a
+map chooser (wall, maze, rooms; add `maps/<name>.yaml`). See docs/system.md §1.
 
 **System documentation: [docs/system.md](docs/system.md)** (running on another pc, what is
 real and what is simulated, sensors including the MID-360 lidar, safety, known limits;

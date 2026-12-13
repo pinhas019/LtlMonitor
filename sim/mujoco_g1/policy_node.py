@@ -132,6 +132,24 @@ def heading_velocity(v_world_xy, yaw):
 CMD_LIMIT = (1.0, 1.0, 1.0)
 
 
+class Slew:
+    """Rate-limit the commanded velocity, as the G1 firmware smooths its commands: the
+    planner's step changes (0 -> 0.45 m/s, yaw -0.2 -> +1.0 rad/s in 1 s) during the
+    policy's first steps felled the sim robot (2026-12-13, lidar AUTO).
+    ponytail: limits are knobs (SIM_ACC_LIN m/s^2, SIM_ACC_YAW rad/s^2), not measured on
+    the real firmware."""
+
+    def __init__(self, acc_lin=None, acc_yaw=None, dt=None):
+        lin = float(acc_lin if acc_lin is not None else os.environ.get("SIM_ACC_LIN", "1.0"))
+        yaw = float(acc_yaw if acc_yaw is not None else os.environ.get("SIM_ACC_YAW", "2.0"))
+        step = dt if dt is not None else POLICY_DT
+        self.max_step, self.cmd = (lin * step, lin * step, yaw * step), (0.0, 0.0, 0.0)
+
+    def __call__(self, want):
+        self.cmd = tuple(c + max(-m, min(m, w - c)) for c, w, m in zip(self.cmd, want, self.max_step))
+        return self.cmd
+
+
 def saturate(cmd):
     return tuple(max(-m, min(m, float(c))) for c, m in zip(cmd, CMD_LIMIT))
 
@@ -176,6 +194,23 @@ def main():
     # after a fall the reset teleports the robot to (0,0): the navigator re-snaps its origin
     # (as the sim does on a restart, ros/sim.launch.py) instead of steering to stale goals
     renav = node.create_publisher(String, "/path_manager/reset_odom_origin", 1)
+    slew = Slew()
+    asked = {"reset": None}   # "Reset robot" (viewer panel) or a new map from the sim
+
+    def ask_reset(why):
+        asked["reset"] = why
+
+    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                         reliability=ReliabilityPolicy.RELIABLE)
+    model = {"xml": None}
+
+    def on_model(m):   # the sim loaded another map (panel's map chooser): start over on it
+        if model["xml"] is not None and m.data != model["xml"]:
+            ask_reset(f"map {m.data}")
+        model["xml"] = m.data
+    node.create_subscription(String, "/sim/mujoco_model", on_model, latched)
+    node.create_subscription(String, "/sim/reset_robot", lambda m: ask_reset(m.data or "panel"), 1)
     state = {}
 
     def on_joints(m):
@@ -221,6 +256,12 @@ def main():
             return
         if not phase["reset"].done():
             return
+        if asked["reset"] is not None:
+            print(f"[policy] reset asked ({asked['reset']}): back to 'stand'", flush=True)
+            asked["reset"], phase["reset"], policy, hold.held = None, None, None, None
+            slew.cmd = (0.0, 0.0, 0.0)
+            targets[leg_idx] = LEG_DEFAULT
+            return
         if not phase["reset"].result().success:
             raise SystemExit(f"reset_world failed: {phase['reset'].result().message}")
         if policy is None:
@@ -257,9 +298,13 @@ def main():
                   f"{state['xy'][1]:.2f}) z={state['z']:.2f} cmd={loco.velocity()} "
                   f"held={hold.held}; resetting to 'stand'", flush=True)
             policy, phase["reset"], hold.held = None, None, None
+            slew.cmd = (0.0, 0.0, 0.0)
             targets[leg_idx] = LEG_DEFAULT   # not the fallen policy's last output
             return
-        cmd, g = loco.velocity(), gravity_in_body(state["quat"])
+        # standing up after a reset: no walking until it stands (2 s), as on the robot;
+        # then the commands, smoothed (Slew)
+        cmd = slew(loco.velocity() if policy.ticks >= READY_AFTER_TICKS else (0.0, 0.0, 0.0))
+        g = gravity_in_body(state["quat"])
         vel = heading_velocity(state["vel"], state["yaw"])
         if stand.update(cmd, g, state["ang"], vel):
             policy.restart_gait()
@@ -269,7 +314,13 @@ def main():
         pub.publish(Float64MultiArray(data=targets.tolist()))
         if policy.ticks == READY_AFTER_TICKS:
             if not upright(state["z"], state["quat"]):
-                raise SystemExit("fell within 2 s of the reset; not marking ready")
+                if not os.path.exists(READY_FILE):   # the first start: a broken sim, say so
+                    raise SystemExit("fell within 2 s of the reset; not marking ready")
+                print("[policy] fell again while standing up; resetting to 'stand'", flush=True)
+                policy, phase["reset"], hold.held = None, None, None
+                slew.cmd = (0.0, 0.0, 0.0)
+                targets[leg_idx] = LEG_DEFAULT
+                return
             if os.path.exists(READY_FILE):
                 renav.publish(String(data="sim-fall-reset"))
                 print("standing again after the reset; navigator origin re-snapped", flush=True)

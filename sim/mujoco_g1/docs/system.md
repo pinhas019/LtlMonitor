@@ -54,6 +54,20 @@ Restart: `docker compose $C up -d --force-recreate sim policy g1 console panel`.
 service joins the sim's IPC namespace, so recreating the sim alone leaves the others
 seeing topics with no data.
 
+**Maps and reset, from the MuJoCo side.** The "Viewer" panel beside the MuJoCo window has:
+- **Reset robot** (`/sim/reset_robot`): back on its feet at the start, policy fresh,
+  navigator origin re-snapped.
+- **Map + Load map** (`/sim/select_map`; the list comes from the latched `/sim/maps`):
+  - **wall:** one wall.
+  - **maze:** three corridors, with pillars, crates and a knee-high box.
+  - **rooms:** three rooms joined by 1.2 m doorways, with furniture. Route (3,-1) → (5,-1) →
+    (7,0) → (7,3) → (5,4).
+
+Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
+`ros/map_selector.py`); the container and every other service stay up. The policy then
+resets on the new map, and the MID-360 reloads it. A map is a `maps/<name>.yaml` (boxes,
+cylinders, `yaw_deg`, `floor` colours) and is built into the image.
+
 ## 2. What runs, and what is real
 
 | part | where | real (release code, unchanged) | simulated / swapped |
@@ -187,6 +201,20 @@ It is the sim's version of an operator lifting the robot. Tested by sidestepping
 wall at 1 m/s. One idle fall in the console stack (2026-12-13, ~12:30–12:39) happened
 before this logging existed, so its cause is not known. Compare the next `FELL` time
 with the console's row starts (GPU load when START ALL loads Depth Anything).
+
+**Command smoothing.** Velocity commands are rate-limited (`SIM_ACC_LIN` 1.0 m/s²,
+`SIM_ACC_YAW` 2.0 rad/s²; knobs, not measured on the firmware). The planner's step changes
+(0 → 0.45 m/s, yaw −0.2 → +1.0 rad/s within 1 s) felled the robot during its first steps.
+After any reset the robot takes no command for 2 s while it settles, and a fall during
+that time resets again. Only the very first start exits on a fall.
+
+**Release bug found by the sim (pc 1.0.27, `src/lidar/lidar_cloud.py`).**
+`Accumulator.add()` keeps a scan whose pose is `None` and clears only when the newest
+pose is `None`. If the first scan arrives before the first odometry message, or a scan
+lands in an odometry gap over 0.5 s, the next `merged()` raises `TypeError: cannot unpack
+non-iterable NoneType` and `lidar_input` dies. The fix belongs in awesome-humanoid-pc: also
+clear when the newest pose is valid and an older one is `None`. Until then, re-select
+"livox lidar" in the app's Setup tab.
 
 **Command saturation.** The policy was trained on ±1 m/s and ±1 rad/s. Commands are
 saturated there, as the firmware saturates. The console stick sends up to 3 m/s
