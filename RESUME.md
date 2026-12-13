@@ -36,7 +36,10 @@ SIM2REAL PLAN (user 2026-12-13: "do it all"; as close to the real system as poss
 - M4 overlay minimal: grid_max_age (GPU fast now), speeds (policy saturates at its trained range like the
   firmware), planner cf_dwa_move + path_seek with a sim head-servo service (/head/set_pose, /head/state).
 - M5 image realism: textures, noise/blur, color 640x480 at 30 fps like system.yaml.
-- M6 START ALL rows: sim-only sudo-docker shim + virtual G1 agent (sim cert, refuses the real G1).
+- M6 DONE (2026-12-13): console mode (docker-compose.console.yml): real g1_console + START ALL on
+  var/live; robot agent in sim mode (g1agent/), pcshim, `live` setup service (GH_TOKEN). Rows up;
+  config push OK; pick_planner rc 3 + head fail as on the real pc.
+- M1: falls now logged + auto-reset (`[policy] FELL`): read the policy log to time the idle falls.
 - M7 a locomotion policy that stands still (checked offline first: 30 s idle, cm drift, walks 0.3 m/s).
 Config: containers mount SIM_CONFIG (var/config = git archive of config a5ff6fa, 1.0.47, matches pc 1.0.24).
 

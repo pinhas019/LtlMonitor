@@ -150,6 +150,15 @@ def main():
             policy = WalkPolicy(policy_path)
             print("sim reset to 'stand'; policy walking", flush=True)
             return  # next tick reads post-reset state
+        if policy.ticks >= READY_AFTER_TICKS and not upright(state["z"], state["quat"]):
+            # Down. The real G1 damps and an operator lifts it; here: say when, where and
+            # under which command, then reset to 'stand' and start the policy fresh
+            # (PoseHold would otherwise "walk back" a robot lying on the floor).
+            print(f"[policy] FELL after {policy.ticks * POLICY_DT:.1f} s: xy=({state['xy'][0]:.2f}, "
+                  f"{state['xy'][1]:.2f}) z={state['z']:.2f} cmd={loco.velocity()} "
+                  f"held={hold.held}; resetting to 'stand'", flush=True)
+            policy, phase["reset"], hold.held = None, None, None
+            return
         targets[leg_idx] = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
                                        saturate(hold.command(loco.velocity(), *state["xy"],
                                                              state["yaw"])))
@@ -157,6 +166,9 @@ def main():
         if policy.ticks == READY_AFTER_TICKS:
             if not upright(state["z"], state["quat"]):
                 raise SystemExit("fell within 2 s of the reset; not marking ready")
+            if os.path.exists(READY_FILE):
+                print("standing again after the reset", flush=True)
+                return
             open(READY_FILE, "w").close()  # compose healthcheck: standing under the policy
             print("standing 2 s under the policy: ready", flush=True)
 

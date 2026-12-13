@@ -23,16 +23,53 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `check_walk.py` | runs at policy-image build and fails the build unless the robot stands 10 s and walks ≥ 1 m in 5 s |
 | `walk_policy.py` | the policy, with no ROS dependency |
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
-| `loco_service.py` | `LocoState` (7001/7101/7105, 1 s dead-man); `serve()` refuses DDS domain 0 or any iface but `lo` |
+| `loco_service.py` | `LocoState` (7001/7101/7105, 1 s dead-man); `serve()` refuses any iface but `lo` (domain 0 on lo: console mode) |
 | `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
 | `monitor/host.yaml` | monitor host config with the stack's own topic names |
 | `harness.py` | end-to-end check (compose service `harness`) |
 | `docker-compose.operator.yml` | the nav GUI + G1 console on X, with `control_layer`; `nav/operator_overlay.yaml`, `nav/operator_check.py` |
 | `docker-compose.nav.yml`, `nav/` | the pc navigator drives the sim: `sim_overlay.yaml` (sim config layer), `nav_config.py` (merges it onto the host config), `nav_check.py` (circle check) |
+| `docker-compose.console.yml` | console mode: the real `g1_console.py` + START ALL on the live code; services `live` (setup), `g1`, `console` |
+| `g1agent/` | `sim_agent.py` (the robot release's agent in a `sim` mode), `seed_local.py` (both `local.yaml`, sim cert/pin/token, expanded pc copies) |
+| `pcshim/` | `sudo` and `docker` stand-ins in the pc image: a row's `sudo docker run/exec` runs its payload in the console container |
+| `fetch_live.sh` | the verified live set into `var/live`, DA weights, `trav_interfaces` build, `var/g1console/` |
 | `test_*.py` | mocked unit tests, run at policy-image build |
 
 ## Run
+
+**Console mode: the real pc console on the real live code** (any pc with docker; the
+NVIDIA toolkit for the GPU overlay):
+
+```bash
+cd sim/mujoco_g1
+C="-f docker-compose.yml -f docker-compose.console.yml -f docker-compose.gpu.yml -f docker-compose.maze.yml -f docker-compose.view.yml"
+docker compose $C build
+GH_TOKEN=<read access to CBG-HUMANOID> docker compose $C run --rm live   # once: code, weights, interfaces
+xhost +SI:localuser:$(id -un)                                            # if X refuses
+docker compose $C up -d sim policy g1 console panel
+```
+
+`g1_console.py` starts as on Thor and runs START ALL: the agent pushes config, loco /
+bridge / watchdog start through the robot's agent, and the app, control, movement,
+heartbeat and orchestrator rows start their `sudo docker run/exec trav:*` commands. What
+is real, what is swapped:
+
+| part | in console mode |
+|---|---|
+| pc rows | the release's own commands; `pcshim/` runs each payload in the console container (CUDA torch, Depth Anything on the GPU, ~40 ms/frame) instead of a `trav:*` container |
+| robot agent | the robot release's `agent/` (TLS WSS 127.0.0.1:8904, token, pin, all routes) in a `sim` mode: no `g1_trav.sh` lifecycle, no cameras/linkd, RF writes, clock set, hands and camera restart answer 409 |
+| loco | the live `loco_server.py` (UDP 8899) -> Unitree `LocoClient` -> the sim's `loco` service, DDS domain 0 on `lo` |
+| bridge | the sim's T265 model (`ros/t265_odom.py`): `/t265/odom/sample` with scale error and yaw drift |
+| watchdog | the live `agx_watchdog.py`, armed by the heartbeat row |
+| config | `var/g1console/{robot,pc}/local.yaml` (`seed_local.py`): every host link 127.0.0.1, a sim-only cert, pin and token; pc copies with `@{key}` paths expanded; `path_manager.yaml` = the release's + `nav/console_overlay.yaml` (A*, legacy recovery) |
+| expected failures | `pick_planner` rc 3 (no `trav:curobo`), the head (no servo on this G1), `arm`/`lidar`/`slam`/`rf_pub` (the sim G1 has none) |
+
+Nothing can reach the lab: every address is loopback and the shim refuses any other
+address in a payload. Do not combine with `docker-compose.nav.yml` / `operator.yml`
+(their services are the rows).
+
+**The harness and the compose-run stack:**
 
 ```bash
 cd sim/mujoco_g1
@@ -158,6 +195,11 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   - *Diagnostics:* the policy logs `[loco] velocity ...` on every command change and
     `[policy] late tick` when a 20 ms step comes >30 ms late (host load; the real
     controller has its own computer).
+- **Falls.** After "ready" the policy checks every tick that the robot is upright. If it
+  is down it logs `[policy] FELL after N s: xy, z, cmd, held`, resets to `stand` and
+  starts fresh, which is what an operator lifting the real robot amounts to. Before
+  2026-12-13 PoseHold kept "walking back" a robot lying on the floor: it crawled
+  ~2.5 m while idle.
 - **Arms.** `policy_node.ARM_POSE` holds them down at the sides as the real G1 walks
   (shoulder pitch 0.3, roll +-0.25, elbow 0.97). At joint 0 the elbows sit at 90 deg with
   the forearms forward. Walks as well: upright 3/3 offline runs of 35 s mixed commands.
@@ -180,6 +222,7 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   robot fell on a loaded host).
 - **The scripted check drives the robot and replaces the GUI's waypoints.** Run it only
   when nobody is operating.
+  (Console mode above runs every row for real; this applies to `docker-compose.operator.yml`.)
   Pressing START ALL or a console row anyway prints these errors, which are expected and harmless:
   `sudo: you do not exist in the passwd database`, `the image trav:curobo is not on this
   machine`, `mkdir: cannot create directory '/awesome-humanoid/pc/local': Read-only file

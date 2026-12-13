@@ -1,0 +1,9 @@
+# The pc's host-tuned path_manager.yaml in console mode (docker-compose.console.yml):
+# the release's file with ONLY what the real G1 runs differently from it (user
+# 2026-12-13: fixed head D435i, no head servo, always A*). Everything else, odometry
+# topic, speeds, map age, mode on start, map file, is the release's.
+path_manager:
+  planner: "astar"
+  preferred_planner: "astar"
+  active_planners: ["astar"]
+  recovery_mode: "legacy"

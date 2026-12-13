@@ -113,3 +113,16 @@ RUN pip3 install --no-cache-dir --index-url https://download.pytorch.org/whl/${T
  && echo 'source /opt/ros/humble/setup.bash' > /opt/ros/humble/install/setup.bash
 # ^ the pc's scripts source /opt/ros/humble/install/setup.bash (its images build ROS there;
 #   a symlink fails: setup.bash sources setup.sh from its own directory)
+
+# The pc in console mode (docker-compose.console.yml): Depth Anything's CUDA torch + the
+# nav dependencies, and `sudo`/`docker` stand-ins (pcshim/) so the console's rows run
+# their live payloads here as on the real pc.
+FROM depth AS pc
+COPY pcshim /opt/pcshim
+ENV PATH=/opt/pcshim:$PATH
+RUN cd /opt/pcshim && python3 -m pytest -q -p no:cacheprovider test_docker_sim.py && rm -rf __pycache__
+
+# The G1's agent in console mode: the robot release's agent (mounted :ro) in sim mode.
+FROM nav AS g1
+COPY g1agent /app/g1agent
+RUN cd /app/g1agent && python3 -m pytest -q -p no:cacheprovider test_g1agent.py && rm -rf __pycache__
