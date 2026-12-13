@@ -33,8 +33,9 @@ RUN git clone --filter=blob:none --no-checkout https://github.com/unitreerobotic
 RUN curl -fsSL -o /opt/g1/motion.pt \
       https://raw.githubusercontent.com/unitreerobotics/unitree_rl_gym/${RL_GYM_SHA}/deploy/pre_train/g1/motion.pt \
     && echo "${POLICY_SHA256}  /opt/g1/motion.pt" | sha256sum -c -
-COPY make_scene.py scene.yaml /build/
-RUN cd /opt/g1 && python3 /build/make_scene.py g1.xml /build/scene.yaml /opt/g1/scene.xml /opt/g1/g1.urdf
+COPY make_scene.py scene.yaml maze.yaml /build/
+RUN cd /opt/g1 && python3 /build/make_scene.py g1.xml /build/scene.yaml /opt/g1/scene.xml /opt/g1/g1.urdf \
+    && python3 /build/make_scene.py g1.xml /build/maze.yaml /opt/g1/maze.xml /opt/g1/maze.urdf
 
 FROM base AS sim
 RUN apt-update && apt-get install -y --no-install-recommends \

@@ -12,7 +12,7 @@ Edits, all on Unitree's file via MjSpec, nothing hand-copied:
     depth is ground truth only (/sim/camera/depth), nothing plans on it;
   * robot geoms -> group 3, which the camera plugin does not render, so the depth cloud
     sees the world, not the robot's own legs;
-  * static obstacles from scene.yaml.
+  * static obstacles from scene.yaml (or maze.yaml: the maze scene).
 
     python3 make_scene.py <g1_29dof_lock_waist_rev_1_0.xml> <scene.yaml> <out.xml> <out.urdf>
 """
@@ -55,9 +55,13 @@ def build(src, cfg):
         resolution=CAMERA["resolution"])
     cam.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
     cam.alt.xyaxes = [0, -1, 0, math.sin(th), 0, math.cos(th)]  # looks along -z = fwd, tipped down
+    # Walls are lit from above only: their sides render near black, and Depth Anything
+    # (and an operator) cannot see them. Emission shows their own colour.
     for ob in cfg.get("obstacles", []):
+        mat = spec.add_material(name=f"{ob['name']}_mat", rgba=ob.get("rgba", [0.8, 0.4, 0.2, 1]),
+                                emission=cfg.get("wall_emission", 0.5))
         spec.worldbody.add_geom(name=ob["name"], type=mujoco.mjtGeom.mjGEOM_BOX,
-                                pos=ob["pos"], size=ob["size"], rgba=[0.8, 0.4, 0.2, 1])
+                                pos=ob["pos"], size=ob["size"], material=mat.name)
     # "stand": legs at the policy's default pose, targets matching, so the sim starts
     # in the pose the policy was trained from instead of straight-legged.
     m = spec.compile()

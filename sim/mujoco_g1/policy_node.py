@@ -3,7 +3,7 @@
 
   DDS "loco" (lo, LOCO_DDS_DOMAIN)  <- robot/src/loco_server.py's LocoClient, unchanged
   /odom, /joint_states              -> WalkPolicy (50 Hz)
-  /position_controller/commands     -> 27 joint targets (legs from the policy, rest 0)
+  /position_controller/commands     -> 27 joint targets (legs from the policy, arms down, rest 0)
 
 Refuses ROS domain 0 and a non-localhost ROS graph: the sim never joins the lab's.
 """
@@ -21,6 +21,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESET_SERVICE = "/mujoco_ros2_control_node/reset_world"
 READY_FILE = "/tmp/g1_policy_walking"
 READY_AFTER_TICKS = 100  # 2 s at 50 Hz
+# Arms down at the sides, as the real G1 walks (Unitree's arm pose). At 0 the elbows sit
+# at 90 deg, forearms forward: the "handshake" look. Walks as well (3/3 offline runs).
+ARM_POSE = {f"{s}_{j}_joint": v for s, sign in (("left", 1), ("right", -1))
+            for j, v in (("shoulder_pitch", 0.3), ("shoulder_roll", 0.25 * sign), ("elbow", 0.97))}
 
 
 class PoseHold:
@@ -78,6 +82,8 @@ def main():
     leg_idx = [order.index(n) for n in LEG_JOINTS]
     targets = np.zeros(len(order))
     targets[leg_idx] = LEG_DEFAULT
+    for name, v in ARM_POSE.items():
+        targets[order.index(name)] = v
     policy_path, policy = os.environ.get("G1_POLICY", "/opt/g1/motion.pt"), None
     loco = LocoState()
     serve(loco, int(os.environ.get("LOCO_DDS_DOMAIN", "1")))

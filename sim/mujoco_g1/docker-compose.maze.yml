@@ -1,0 +1,6 @@
+# Maze scene (maze.yaml) instead of the single wall: local vision navigation through
+# three corridors on the head RGB camera + Depth Anything. Add `-f docker-compose.maze.yml`.
+services:
+  sim:
+    environment:
+      G1_URDF: /opt/g1/maze.urdf
