@@ -16,6 +16,79 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
      + depth_image_proc --> /depth_anything/points --> monitor (skill-monitor/robot)
 ```
 
+## Quick start on another pc
+
+**You need:** Linux with an X11 desktop, docker + docker compose v2, about 20 GB free disk,
+a GitHub token with read access to the CBG-HUMANOID repos, and for Depth Anything at
+full speed an NVIDIA GPU with its driver and the NVIDIA container toolkit
+(`docker info | grep -i nvidia` shows a runtime). No GPU: drop `-f docker-compose.gpu.yml`
+below; the camera input then runs ~1.3 s per frame (the lidar input is unaffected).
+
+**1. Get the code** (the sim lives on this branch):
+
+```bash
+git clone -b sim/feat-mujoco-g1-loco git@github.com:pinhas019/LtlMonitor.git
+cd LtlMonitor/sim/mujoco_g1
+```
+
+**2. Point the containers at your desktop and user** (every new shell, or put it in `~/.bashrc`):
+
+```bash
+export DISPLAY=${DISPLAY:-:0}
+export XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
+export SIM_UID=$(id -u) SIM_GID=$(id -g)
+C="-f docker-compose.yml -f docker-compose.console.yml -f docker-compose.gpu.yml -f docker-compose.maze.yml -f docker-compose.view.yml"
+```
+
+**3. Build the images** (once, ~20–30 min; again after a `git pull`):
+
+```bash
+docker compose $C build
+# outside Israel, if apt is slow or fails: add --build-arg UBUNTU_MIRROR=http://archive.ubuntu.com
+```
+
+**4. Fetch the live robot/pc code, the Depth Anything weights and the interfaces** (once):
+
+```bash
+GH_TOKEN=<your token> docker compose $C run --rm live     # or GH_TOKEN=$(gh auth token)
+```
+
+**5. Start it:**
+
+```bash
+xhost +SI:localuser:$(id -un)        # lets the containers open windows on your X display
+docker compose $C up -d sim policy g1 console panel
+```
+
+Three windows open: **MuJoCo** (the robot, in the maze), the **Viewer** panel, and the
+**G1 console**, which runs START ALL by itself; the nav app (**Metric Map App**) follows.
+The robot is ready when `docker logs mujoco_g1-policy-1` says `standing 2 s under the
+policy: ready`.
+
+**6. Drive it.**
+- In the G1 console, start the **lidar** row if you want the MID-360 (START ALL leaves it
+  off, as on the real pc).
+- In the app's **Setup** tab, pick the input: the camera (default, Depth Anything) or
+  **livox lidar**. Place waypoints and go, as on the real robot.
+- **Viewer panel:** **Reset robot** puts it back on its feet at the start; pick a map
+  (wall, maze, rooms) and **Load map** to switch (the robot resets on the new map).
+- In the MuJoCo window press `3` to show/hide the robot's own geometry group.
+
+**7. Stop:** `docker compose $C down` (closing the MuJoCo window only stops the sim).
+**Restart everything:** `docker compose $C up -d --force-recreate sim policy g1 console panel`.
+
+**If something is off:**
+
+| symptom | do |
+|---|---|
+| windows do not open / "cannot open display" | check `echo $DISPLAY $XAUTHORITY`, run the `xhost` line, restart |
+| permission errors under `var/` | `SIM_UID`/`SIM_GID` not set to your user before step 4: set them, `sudo rm -rf var`, redo 4 |
+| robot falls, policy keeps resetting | `docker logs mujoco_g1-policy-1 \| tail`; press Reset robot; a heavily loaded pc makes it worse |
+| lidar input shows nothing | the console's lidar row must be running; after a map switch re-select "livox lidar" if the app's lidar input died (pc release bug, awesome-humanoid-pc PR #72) |
+| camera input "waiting for color" | restart everything (the sim must start with `ros/fastdds.xml`, which compose sets) |
+
+Nothing reaches a real robot: every address is loopback. Details: [docs/system.md](docs/system.md).
+
 | file | what |
 |---|---|
 | `Dockerfile` | `--target sim` (apt mujoco_ros2_control, plugins, depth_image_proc) and `--target policy` (torch CPU, unitree_sdk2py). Unitree's MJCF and `motion.pt` are fetched at pinned commits; the policy is checked against sha256 `cf668f75…` |

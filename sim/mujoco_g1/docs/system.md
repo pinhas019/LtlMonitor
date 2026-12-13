@@ -26,6 +26,7 @@ docker compose $C build                                   # ~20 min the first ti
 GH_TOKEN=<token> docker compose $C run --rm live          # once, and to update
 xhost +SI:localuser:$(id -un)                             # if X refuses the containers
 docker compose $C up -d sim policy g1 console panel       # the console runs START ALL itself
+# step by step, with the knobs and troubleshooting: README.md "Quick start on another pc"
 docker compose $C down                                    # stop (not the windows' close buttons)
 ```
 
@@ -67,8 +68,8 @@ Loading a map restarts only the sim process inside its container (`ros/sim_loop.
 `ros/map_selector.py`); the container and every other service stay up. The policy resets
 whenever the sim restarts: it watches for /clock jumping back, because the latched
 /sim/mujoco_model missed one switch. A reset zeroes every joint and base velocity; the
-keyframe alone left the ankles spinning at 8–10 rad/s and the robot toppled again. The
-MID-360 reloads the map from /sim/mujoco_model. Closing the MuJoCo window stops the sim
+keyframe alone left the ankles spinning at 8–10 rad/s and the robot toppled again. The MID-360 is a plugin inside the sim, so it
+always scans the map that is loaded. Closing the MuJoCo window stops the sim
 container; MuJoCo then segfaults on its way out, in libGLdispatch, which does no harm.
 The policy reads only the newest `/odom` and `/joint_states` (depth 1, best effort: a
 reliable depth-1 reader of `/odom` received only 2 Hz). With a deeper
