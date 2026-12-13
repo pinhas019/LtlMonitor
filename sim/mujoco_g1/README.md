@@ -49,7 +49,7 @@ NVIDIA toolkit for the GPU overlay):
 ```bash
 cd sim/mujoco_g1
 C="-f docker-compose.yml -f docker-compose.console.yml -f docker-compose.gpu.yml -f docker-compose.maze.yml -f docker-compose.view.yml"
-docker compose $C build
+docker compose $C build           # another country: --build-arg UBUNTU_MIRROR=http://archive.ubuntu.com
 GH_TOKEN=<read access to CBG-HUMANOID> docker compose $C run --rm live   # once: code, weights, interfaces
 xhost +SI:localuser:$(id -un)                                            # if X refuses
 docker compose $C up -d sim policy g1 console panel
@@ -178,11 +178,25 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
 - **Standing still.** Unitree's policy never stops stepping and its steps wander (5.6 m
   in 3 min at zero command). At zero command `policy_node.PoseHold` steers it back to
   where it stopped: 1.7 cm in 60 s afterwards (heading still drifts ~0.14 rad/min).
-  It still **steps in place**: the checkpoint's gait clock never stops. Tried offline
-  (2026-12-10) and rejected: a PD stand at the policy's pose falls in ~1 s, also with
-  ankle tilt feedback (gains 0.5-20, rate damping 0-0.3; the 2x40 Nm/rad ankles vs
-  m g h ~230 Nm/rad); freezing the gait clock thrashes the legs and drifts metres. A true
-  stand needs a policy trained to stand still or a balance controller.
+  The checkpoint's gait clock never stops, so on its own it **steps in place**. Since
+  2026-12-13 `policy_node.StandBalance` makes it stand: at zero command, once the body
+  is below 0.1 m/s, the leg targets ramp (0.3 s) from the policy's to the default pose
+  plus feedback (ankle pitch on tilt, pitch rate and forward speed, with a 0.15 rad bias;
+  hip roll on lateral tilt and speed). A command, or a push (pelvis tilt > 0.3 rad or
+  roll/pitch rate > 1.2 rad/s), hands back to the policy within 0.1 s, its gait clock
+  restarted; it steps to recover and stands again. The bias is why it holds where the
+  2026-12-10 tilt-feedback stand fell: the default pose has the centre of mass ~5 cm
+  ahead of the ankles. Freezing / slowing the clock, blending or low-passing the
+  policy's targets were all measured worse. Offline (`maze.xml`): 30 s idle roll sd
+  < 0.05°, yaw rate < 0.001 rad/s, drift < 1.5 cm; still within 1.2 s after a stop; a
+  60 N x 0.2 s push recovers 10/10. Live (with the armature fix below): 10 s idle roll
+  sd 0.01°, yaw rate 0.001 rad/s, 1 mm drift. The body velocity is `/odom`'s twist linear
+  rotated by yaw: it is world-frame, measured live at 85° yaw.
+- **Arm/waist joints buzz (scene bug, found 2026-12-13).** `make_scene.py` gives the
+  waist and arms a 200/5 PD and no armature; the wrists (~5e-5 kg m^2) make that PD
+  unstable under the Euler integrator, and they chatter at ~85 rad/s RMS at all times.
+  It shook the whole body (0.45 rad/s yaw on a standing robot). Fixed: every hinge gets
+  armature 0.01 in `build()`, as the legs already had (`test_make_scene.py`).
 - **Closer to the real robot (2026-12-13).** Real setup per the user: fixed head D435i,
   no head servo, A* always.
   - *Odometry:* `ros/t265_odom.py` publishes `/t265/odom/sample`, the real T265 topic,
@@ -376,12 +390,14 @@ Results on the dev PC (2026-12-09):
   - *Diagnostics:* the policy logs `[loco] velocity ...` on every command change and
     `[policy] late tick` when a 20 ms step comes >30 ms late (host load; the real
     controller has its own computer).
-- **Arms.** They are held at 0 by stiff position actuators.
+- **Arms.** Held down at the sides (`policy_node.ARM_POSE`) by stiff position actuators.
 - **FSM.** `LocoState` answers `g1_mode.py` (`--status`, `normal`/`run`/`lock`/`damp`/`zero`,
-  `--fsm`, `--speed`). Outside 500/801/802 the velocity reads zero. The policy does not act
-  on damp/zero/lock yet (`LocoState.posture()`, see docs/system.md). Checked offline: the
+  `--fsm`, `--speed`). Outside 500/801/802 the velocity reads zero, and the policy acts on
+  `LocoState.posture()`: lock = stiff stand, damp/zero = the robot sags, back to 500 =
+  reset to `stand` (docs/system.md §6). Checked offline: the
   live `g1_mode.py` against `LocoState` on domain 0, `lo`, in a `--network none` container.
-- **Not simulated.** Livox lidar and IMU, `rt/lowstate`, hands.
+- **Not simulated.** The Livox IMU, the vendor `/utlidar` stream, FAST-LIO, `rt/lowstate`,
+  hands. (The MID-360 cloud is: `ros/mid360.py`.)
 
 ## Next
 

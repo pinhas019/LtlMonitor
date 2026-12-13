@@ -22,6 +22,7 @@ sequenceDiagram
   end
   loop 50 Hz
     PO->>PO: saturate to the trained range, PoseHold at zero command
+    PO->>PO: StandBalance: zero command and slow, stand (ankle / hip-roll feedback)
     PO->>MJ: /position_controller/commands
     MJ-->>PO: /odom, /joint_states
   end

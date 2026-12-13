@@ -22,6 +22,7 @@ You need:
 git clone <skillMonitor> && cd skillMonitor/sim/mujoco_g1
 C="-f docker-compose.yml -f docker-compose.console.yml -f docker-compose.gpu.yml -f docker-compose.maze.yml -f docker-compose.view.yml"
 docker compose $C build                                   # ~20 min the first time
+# outside Israel: docker compose $C build --build-arg UBUNTU_MIRROR=http://archive.ubuntu.com
 GH_TOKEN=<token> docker compose $C run --rm live          # once, and to update
 xhost +SI:localuser:$(id -un)                             # if X refuses the containers
 docker compose $C up -d sim policy g1 console panel       # the console runs START ALL itself
@@ -161,10 +162,20 @@ Seeded files are never overwritten (the host's tuning wins); delete one to re-se
 |---|---|---|---|
 | policy alone | ±8° | 1.37 rad/s | 86 cm |
 | policy + PoseHold | ±8° | 1.38 rad/s | 21 cm |
+| + StandBalance, arm armature 0.01 (30 s) | sd < 0.05° | < 0.001 rad/s | < 1.5 cm |
+| + StandBalance, scene without the armature (30 s) | sd 0.4-0.7° | 0.43-0.56 rad/s | 19-56 cm |
+| live, the shipped stack (10 s idle, 2026-12-13) | sd 0.01° | 0.001 rad/s | 0.1 cm |
 
-PoseHold feeds back toward the pose where the robot stopped. It cuts the drift but is
-not the cause of the shaking. The real G1 stands still. Fix: M7, a controller that
-stands still at zero command.
+`StandBalance` (2026-12-13, M7) hands the legs from the policy to a stand with ankle and
+hip-roll feedback once the command is zero and the body slow, and back on a command or
+a push. The root cause of the shake was a scene bug: the waist/arm joints had no rotor
+armature, so the 200/5 PD on the light wrists was unstable under the Euler integrator
+and buzzed at ~85 rad/s, shaking the whole robot. `make_scene.py` now gives every hinge
+armature 0.01 (as the legs had); `test_make_scene.py` checks it.
+
+PoseHold feeds back toward the pose where the robot stopped; it cuts the walking drift.
+`/odom`'s linear twist is world-frame (measured live: at 85° yaw it matched d(position)/dt),
+which is what StandBalance's velocity feedback assumes.
 
 **Falls.** After "ready" the policy checks every tick that the robot is upright. On a
 fall:
@@ -181,15 +192,17 @@ with the console's row starts (GPU load when START ALL loads Depth Anything).
 saturated there, as the firmware saturates. The console stick sends up to 3 m/s
 (medium) and 9 m/s (max).
 
-**Not exercised through the sim agent:**
-- The FSM's effect on the robot. `LocoState` serves every loco api the live code calls
+**The FSM.** `LocoState` serves every loco api the live code calls
   (7001-7005 reads, 7101-7105 and 7107 sets), so `g1_mode.py`, which the agent's FSM and
   speed actions run (iface `lo`, domain 0 in console mode), gets the robot's answers. Two of those answers are measured on the robot:
   7102/7103/7104 return 7301 in 500/801, and 7107 needs `_RegistApi`. The values read back
   (`fsm_mode`, `balance_mode`, heights) are not measured (`ponytail:` in the code). Only the
-  velocity follows the FSM: it is zero outside 500/801/802. `policy_node.py` does not read
-  `LocoState.posture()` (`walk`/`lock`/`damp`/`zero`), so damp and zero do not drop the sim
-  robot. The speed mode is stored but has no effect, because the policy saturates at 1 m/s.
+  velocity follows the FSM: it is zero outside 500/801/802, and `policy_node.py` acts on
+  `LocoState.posture()`: lock holds the stand pose stiffly (no balance), damp and zero
+  track the current joint positions so only damping acts and the robot sags (zero = damp:
+  position actuators cannot drop their KD), no fall reset while not walking; back to
+  500/801/802 resets to `stand` and starts the policy fresh. Checked live (2026-12-13):
+  lock -> damp -> 500 paused, sagged, stood again. The speed mode is stored but has no effect, because the policy saturates at 1 m/s.
   The agent's `fsm_get` reads `speed_mode=` from `--status`, which `g1_mode.py` never prints,
   so it is `None` on the robot too.
 - E-STOP needs sudo and docker in the `g1` container, which it does not have.
