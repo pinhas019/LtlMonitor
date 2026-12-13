@@ -10,8 +10,9 @@ sandbox mode swaps it (agent/modes.py):
              local.yaml (iface lo, ROS setup of this image): the live loco_server.py and
              agx_watchdog.py, unchanged. bridge: the sim's T265 model (ros/t265_odom.py)
              publishes /t265/odom/sample, which is the bridge's output on the robot (the
-             sim has no Unitree /odommodestate to bridge). arm, lidar, utlidar, slam,
-             rf_pub: refused, the sim G1 has none.
+             sim has no Unitree /odommodestate to bridge). lidar: the sim's MID-360
+             (ros/mid360.py) publishes /livox/lidar, the driver's output. arm, utlidar
+             (the vendor stream), slam (FAST-LIO), rf_pub: refused, not in the sim.
   lifecycle  up/down without tools/g1_trav.sh (it sweeps every trav_* container and the
              RF services of its host: this pc's).
   cameras    NoCameras: the sim's head camera is always on, like the robot's drivers.
@@ -32,14 +33,16 @@ SIM_REFUSED = {
     ("GET", "/v1/robot/hand"): "the sim G1 has no hands",
     ("POST", "/v1/robot/hand"): "the sim G1 has no hands",
 }
-NOT_IN_SIM = ("arm", "lidar", "utlidar", "slam", "rf_pub")
+NOT_IN_SIM = ("arm", "utlidar", "slam", "rf_pub")
 T265 = os.environ.get("SIM_T265", "/app/ros/t265_odom.py")
+MID360 = os.environ.get("SIM_MID360", "/app/ros/mid360.py")
 
 
 def sim_specs(specs, Spec):
     """The release's specs -> the sim's: loco/watchdog kept, bridge = the T265 model."""
     out = dict(specs)
     out["bridge"] = Spec(lambda net, dry: f"exec python3 -u {T265}", [])
+    out["lidar"] = Spec(lambda net, dry: f"exec python3 -u {MID360}", [])
     for name in NOT_IN_SIM:
         if name in out:
             out[name] = Spec(lambda net, dry, n=name: f"echo 'sim: the sim G1 has no {n}' >&2; exit 1", [])

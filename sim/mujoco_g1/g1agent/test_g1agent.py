@@ -27,7 +27,8 @@ class Spec:
 
 
 def test_bridge_is_the_t265_model_and_absent_hardware_fails():
-    specs = A.sim_specs({"loco": "LIVE", "watchdog": "LIVE", "bridge": "X", "arm": "X"}, Spec)
+    specs = A.sim_specs({"loco": "LIVE", "watchdog": "LIVE", "bridge": "X", "lidar": "X", "arm": "X"}, Spec)
+    assert "mid360.py" in specs["lidar"].cmd("cable", False)
     assert specs["loco"] == "LIVE" and specs["watchdog"] == "LIVE"
     assert "t265_odom.py" in specs["bridge"].cmd("cable", False)
     assert "exit 1" in specs["arm"].cmd("cable", False)
@@ -78,3 +79,12 @@ def test_seeding_writes_once_and_pins_the_cert(tmp_path, monkeypatch):
     (tmp_path / "pc" / "path_manager.yaml").write_text("tuned")   # the host's tuning wins
     S.main(str(cdir), str(ov), str(tmp_path / "robot"), str(tmp_path / "pc"), run=fake_openssl)
     assert (tmp_path / "pc" / "path_manager.yaml").read_text() == "tuned"
+
+
+def test_no_lab_address_left_in_either_side():
+    import re
+    for side in (S.robot_yaml(CFG, "t" * 32), S.pc_yaml(CFG, "t" * 32, "pin")):
+        ips = re.findall(r"\d+\.\d+\.\d+\.\d+", yaml.safe_dump(side))
+        assert ips and all(ip.startswith("127.") for ip in ips)
+    rb, pc = S.robot_yaml(CFG, "t" * 32), S.pc_yaml(CFG, "t" * 32, "pin")
+    assert {k: rb[k] for k in S.LOOPBACK_SYSTEM} == {k: pc[k] for k in S.LOOPBACK_SYSTEM}

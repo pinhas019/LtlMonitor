@@ -85,7 +85,7 @@ def main():
     from nav_msgs.msg import Odometry
     from sensor_msgs.msg import JointState
     from mujoco_ros2_control_msgs.srv import ResetWorld
-    from std_msgs.msg import Float64MultiArray
+    from std_msgs.msg import Float64MultiArray, String
 
     order = command_order(os.environ.get("CONTROLLERS_YAML",
                                          os.path.join(HERE, "ros", "controllers.yaml")))
@@ -101,6 +101,9 @@ def main():
     rclpy.init()
     node = rclpy.create_node("g1_walk_policy")
     pub = node.create_publisher(Float64MultiArray, "/position_controller/commands", 10)
+    # after a fall the reset teleports the robot to (0,0): the navigator re-snaps its origin
+    # (as the sim does on a restart, ros/sim.launch.py) instead of steering to stale goals
+    renav = node.create_publisher(String, "/path_manager/reset_odom_origin", 1)
     state = {}
 
     def on_joints(m):
@@ -158,6 +161,7 @@ def main():
                   f"{state['xy'][1]:.2f}) z={state['z']:.2f} cmd={loco.velocity()} "
                   f"held={hold.held}; resetting to 'stand'", flush=True)
             policy, phase["reset"], hold.held = None, None, None
+            targets[leg_idx] = LEG_DEFAULT   # not the fallen policy's last output
             return
         targets[leg_idx] = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
                                        saturate(hold.command(loco.velocity(), *state["xy"],
@@ -167,7 +171,8 @@ def main():
             if not upright(state["z"], state["quat"]):
                 raise SystemExit("fell within 2 s of the reset; not marking ready")
             if os.path.exists(READY_FILE):
-                print("standing again after the reset", flush=True)
+                renav.publish(String(data="sim-fall-reset"))
+                print("standing again after the reset; navigator origin re-snapped", flush=True)
                 return
             open(READY_FILE, "w").close()  # compose healthcheck: standing under the policy
             print("standing 2 s under the policy: ready", flush=True)

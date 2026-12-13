@@ -80,7 +80,7 @@ COPY walk_policy.py loco_service.py policy_node.py check_walk.py make_scene.py t
 COPY ros /app/ros
 WORKDIR /app
 # The scene + policy must walk before this image exists.
-RUN python3 check_walk.py /opt/g1/scene.xml /opt/g1/motion.pt && python3 -m pytest -q test_*.py
+RUN python3 check_walk.py /opt/g1/scene.xml /opt/g1/motion.pt && python3 -m pytest -q test_*.py ros/test_*.py
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u policy_node.py"]
 
 # awesome-humanoid's pc navigator (path_manager + movement_layer), mounted :ro at run time.

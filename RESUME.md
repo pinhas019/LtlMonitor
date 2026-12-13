@@ -39,7 +39,10 @@ SIM2REAL PLAN (user 2026-12-13: "do it all"; as close to the real system as poss
 - M6 DONE (2026-12-13): console mode (docker-compose.console.yml): real g1_console + START ALL on
   var/live; robot agent in sim mode (g1agent/), pcshim, `live` setup service (GH_TOKEN). Rows up;
   config push OK; pick_planner rc 3 + head fail as on the real pc.
-- M1: falls now logged + auto-reset (`[policy] FELL`): read the policy log to time the idle falls.
+- M1: falls now logged + auto-reset (`[policy] FELL`, tested by a forced wall fall): read the policy log to time the idle falls.
+- M8 DONE: sim MID-360 (ros/mid360.py, agent lidar row) -> /livox/lidar 10 Hz; the release's lidar_input reads it
+  with its default mount knobs. Docs: sim/mujoco_g1/docs/system.md + docs/uml/ (4 diagrams, rendered).
+- Shake = motion.pt's own stepping (offline A/B: PoseHold not the cause) -> M7.
 - M7 a locomotion policy that stands still (checked offline first: 30 s idle, cm drift, walks 0.3 m/s).
 Config: containers mount SIM_CONFIG (var/config = git archive of config a5ff6fa, 1.0.47, matches pc 1.0.24).
 

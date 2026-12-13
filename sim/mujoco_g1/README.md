@@ -34,9 +34,14 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `g1agent/` | `sim_agent.py` (the robot release's agent in a `sim` mode), `seed_local.py` (both `local.yaml`, sim cert/pin/token, expanded pc copies) |
 | `pcshim/` | `sudo` and `docker` stand-ins in the pc image: a row's `sudo docker run/exec` runs its payload in the console container |
 | `fetch_live.sh` | the verified live set into `var/live`, DA weights, `trav_interfaces` build, `var/g1console/` |
+| `ros/mid360.py` | the G1's MID-360 (`/livox/lidar`), ray-cast in the sim's scene; the agent's `lidar` row |
 | `test_*.py` | mocked unit tests, run at policy-image build |
 
 ## Run
+
+**System documentation: [docs/system.md](docs/system.md)** (running on another pc, what is
+real and what is simulated, sensors including the MID-360 lidar, safety, known limits;
+UML in `docs/uml/`).
 
 **Console mode: the real pc console on the real live code** (any pc with docker; the
 NVIDIA toolkit for the GPU overlay):
@@ -61,9 +66,10 @@ is real, what is swapped:
 | robot agent | the robot release's `agent/` (TLS WSS 127.0.0.1:8904, token, pin, all routes) in a `sim` mode: no `g1_trav.sh` lifecycle, no cameras/linkd, RF writes, clock set, hands and camera restart answer 409 |
 | loco | the live `loco_server.py` (UDP 8899) -> Unitree `LocoClient` -> the sim's `loco` service, DDS domain 0 on `lo` |
 | bridge | the sim's T265 model (`ros/t265_odom.py`): `/t265/odom/sample` with scale error and yaw drift |
+| lidar | the sim's MID-360 (`ros/mid360.py`), `/livox/lidar` as the real driver; app Setup -> "livox lidar" plans on it |
 | watchdog | the live `agx_watchdog.py`, armed by the heartbeat row |
 | config | `var/g1console/{robot,pc}/local.yaml` (`seed_local.py`): every host link 127.0.0.1, a sim-only cert, pin and token; pc copies with `@{key}` paths expanded; `path_manager.yaml` = the release's + `nav/console_overlay.yaml` (A*, legacy recovery) |
-| expected failures | `pick_planner` rc 3 (no `trav:curobo`), the head (no servo on this G1), `arm`/`lidar`/`slam`/`rf_pub` (the sim G1 has none) |
+| expected failures | `pick_planner` rc 3 (no `trav:curobo`), the head (no servo on this G1), `arm`/`utlidar`/`slam`/`rf_pub` (not in the sim) |
 
 Nothing can reach the lab: every address is loopback and the shim refuses any other
 address in a payload. Do not combine with `docker-compose.nav.yml` / `operator.yml`
@@ -197,9 +203,10 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
     controller has its own computer).
 - **Falls.** After "ready" the policy checks every tick that the robot is upright. If it
   is down it logs `[policy] FELL after N s: xy, z, cmd, held`, resets to `stand` and
-  starts fresh, which is what an operator lifting the real robot amounts to. Before
-  2026-12-13 PoseHold kept "walking back" a robot lying on the floor: it crawled
-  ~2.5 m while idle.
+  starts fresh (keyframe legs, navigator origin re-snapped), which is what an operator
+  lifting the real robot amounts to. Before 2026-12-13 a fallen robot kept getting
+  PoseHold commands; the app then showed it ~2.5 m from its start after an idle fall
+  whose time and cause were not recorded.
 - **Arms.** `policy_node.ARM_POSE` holds them down at the sides as the real G1 walks
   (shoulder pitch 0.3, roll +-0.25, elbow 0.97). At joint 0 the elbows sit at 90 deg with
   the forearms forward. Walks as well: upright 3/3 offline runs of 35 s mixed commands.
