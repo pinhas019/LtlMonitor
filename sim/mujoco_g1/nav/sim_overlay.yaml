@@ -3,20 +3,16 @@
 path_manager:
   traversability_source: "raw"            # Depth Anything's cloud (depth service), no gridmap chain
   raw_points_topic: "/depth_anything/points"
-  # Depth Anything on CPU: a cloud every ~1.3 s, gaps past 2 s; at the host's 2.0 the
-  # navigator planned and then stopped ("map 2.0 s old, stopping", 2026-12-10).
-  grid_max_age_s: 6.0
-  odom_topic: "/odom"                     # mujoco_ros2_control's free-joint odom
-  raw_odom_topic: "/odom"
-  odometry_source: "External"
-  # No head servo in the sim: a planner and recovery that never move the head.
+  # grid_max_age_s: the host's 2.0 (GPU depth runs 7-8 Hz; only CPU-only runs need ~6)
+  # odom: the host's /t265/odom/sample, published by the sim's t265_odom.py (with drift)
+  # As the real G1 runs (user 2026-12-13): fixed head D435i, no head servo, always A*.
+  # The host file still says cf_dwa_move / path_seek, which the robot does not use.
   planner: "astar"
   preferred_planner: "astar"
   active_planners: ["astar"]
   recovery_mode: "legacy"
   # No control_layer arbiter here: straight to movement_layer.
   cmd_vel_topic: "/cmd_vel"
-  max_linear_speed: 0.3                   # maps arrive ~0.7 Hz: at most ~0.5 m walked per map
-  max_angular_speed: 0.8
+  # speeds: the host's; the policy saturates at its trained range as the firmware does
   default_mode_on_start: 1                # AUTOMATIC
   map_file: "/nonexistent"                # waypoints come from /path_manager/set_waypoints

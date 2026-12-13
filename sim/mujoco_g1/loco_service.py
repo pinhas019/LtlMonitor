@@ -42,12 +42,15 @@ class LocoState:
         except (ValueError, KeyError, TypeError):
             return ERR_PARAM, ""
         with self._lock:
+            if vel != self._vel:  # log changes only: the pc resends at ~10 Hz
+                print(f"[loco] velocity {vel} for {duration:.2f} s", flush=True)
             self._vel, self._until = vel, self._clock() + duration
         return 0, ""
 
     def on_set_fsm_id(self, parameter):
         try:
             self.fsm_id = int(json.loads(parameter)["data"])
+            print(f"[loco] fsm_id {self.fsm_id}", flush=True)
         except (ValueError, KeyError, TypeError):
             return ERR_PARAM, ""
         return 0, ""

@@ -5,7 +5,7 @@ import pytest
 
 import math
 
-from policy_node import ARM_POSE, PoseHold, command_order, ros_guard
+from policy_node import ARM_POSE, PoseHold, command_order, ros_guard, saturate
 from walk_policy import LEG_JOINTS, gravity_in_body
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,3 +47,7 @@ def test_pose_hold_passes_commands_through_and_pulls_back_at_zero():
     assert vy == pytest.approx(-0.1) and abs(vx) < 1e-9                      # +x world = -y body
     assert wz == -PoseHold.MAX_W                                             # turn back, clipped
     assert h.command((0.2, 0, 0), 5, 5, 0) == (0.2, 0, 0) and h.held is None  # new command releases
+
+
+def test_commands_saturate_at_the_trained_range():
+    assert saturate((1.2, -0.3, -2.0)) == (1.0, -0.3, -1.0)

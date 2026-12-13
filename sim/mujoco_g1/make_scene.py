@@ -6,8 +6,8 @@ Edits, all on Unitree's file via MjSpec, nothing hand-copied:
     policy expects runs natively inside the sim (no PID kick, no hand-written loop);
   * the training model's leg-joint armature/damping/frictionloss (without them the
     policy falls within ~1 s; found in TRAV-pp-legs sim_scene.py);
-  * an RGB-D camera at the G1's own head camera mount (Unitree URDF d435_joint on
-    torso_link: xyz 0.0576 0.0175 0.4299, pitch 0.8308 rad = 47.6 deg down), 640x480 like
+  * an RGB-D camera at the real G1 head D435i's hand-eye calibration (pelvis frame, xyz
+    0.0397 0.0343 0.4848, rpy -0.11 47.54 1.46 deg; config pick_place.yaml), 640x480 like
     the real color stream. Its color is what the pc's Depth Anything sees; its rendered
     depth is ground truth only (/sim/camera/depth), nothing plans on it;
   * robot geoms -> group 3, which the camera plugin does not render, so the depth cloud
@@ -30,8 +30,25 @@ LEG_DEFAULT = [-0.1, 0.0, 0.0, 0.3, -0.2, 0.0] * 2
 UPPER_KP, UPPER_KD = 200.0, 5.0          # waist + arms held at 0
 LEG_ARMATURE, LEG_DAMPING, LEG_FRICTIONLOSS = 0.01, 0.001, 0.1
 ROBOT_GEOM_GROUP = 3                     # mjv_defaultOption draws 0-2 only
-CAMERA = dict(body="torso_link", pos=(0.0576235, 0.01753, 0.42987), pitch_deg=47.6,
+# The real G1 head D435i's HAND-EYE CALIBRATION (config pc/pick_place.yaml
+# cameras.g1_head.mount, 2026-11-16, residual 2.4 mm): camera optical frame in the pelvis
+# frame at zero waist (the waist is locked here), rpy as the pc's cameras.fixed_mount
+# builds it: Rz(yaw) Ry(pitch) Rx(roll), pitch positive = nose down.
+CAMERA = dict(body="pelvis", pos=(0.0397, 0.0343, 0.4848), rpy_deg=(-0.11, 47.54, 1.46),
               fovy_deg=55.0, resolution=(640, 480))  # D435 color 4:3: ~69 deg hfov
+
+
+def optical_xyaxes(rpy_deg):
+    """fixed_mount's rotation -> MuJoCo camera xyaxes. Optical: x right, y down, z forward;
+    a MuJoCo camera looks along -z with y up, so its x = optical x, its y = -optical y."""
+    r, p, y = (math.radians(a) for a in rpy_deg)
+    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    R = [[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+         [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+         [-sp, cp * sr, cp * cr]]
+    S = [[0, 0, 1], [-1, 0, 0], [0, -1, 0]]  # optical axes in the body frame (columns)
+    M = [[sum(R[i][k] * S[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    return [M[i][0] for i in range(3)] + [-M[i][1] for i in range(3)]
 
 
 def build(src, cfg):
@@ -49,12 +66,11 @@ def build(src, cfg):
     for g in spec.geoms:
         if g.parent != spec.worldbody:
             g.group = ROBOT_GEOM_GROUP
-    th = math.radians(CAMERA["pitch_deg"])
     cam = spec.body(CAMERA["body"]).add_camera(
         name="camera", pos=CAMERA["pos"], fovy=CAMERA["fovy_deg"],
         resolution=CAMERA["resolution"])
     cam.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
-    cam.alt.xyaxes = [0, -1, 0, math.sin(th), 0, math.cos(th)]  # looks along -z = fwd, tipped down
+    cam.alt.xyaxes = optical_xyaxes(CAMERA["rpy_deg"])
     # Walls are lit from above only: their sides render near black, and Depth Anything
     # (and an operator) cannot see them. Emission shows their own colour.
     for ob in cfg.get("obstacles", []):

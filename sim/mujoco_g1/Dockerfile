@@ -58,7 +58,9 @@ COPY viewer_panel.py /app/
 RUN python3 /app/viewer_panel.py --selftest
 CMD ["python3", "/app/viewer_panel.py"]
 
-FROM base AS policy
+# Libraries only (no sim files): policy and nav build on it; depth builds on navdeps, so a
+# scene or code change does not reinstall depth's 3 GB CUDA torch.
+FROM base AS pydeps
 ARG MUJOCO_VERSION
 ARG UNITREE_SDK_SHA
 RUN apt-update && apt-get install -y --no-install-recommends python3-pip \
@@ -71,8 +73,10 @@ RUN apt-update && apt-get install -y --no-install-recommends python3-pip \
 RUN git clone --filter=blob:none --no-checkout https://github.com/unitreerobotics/unitree_sdk2_python.git /opt/unitree_sdk2_python \
     && git -C /opt/unitree_sdk2_python checkout ${UNITREE_SDK_SHA} && rm -rf /opt/unitree_sdk2_python/.git
 ENV PYTHONPATH=/opt/unitree_sdk2_python
+
+FROM pydeps AS policy
 COPY --from=assets /opt/g1 /opt/g1
-COPY walk_policy.py loco_service.py policy_node.py check_walk.py test_*.py /app/
+COPY walk_policy.py loco_service.py policy_node.py check_walk.py make_scene.py test_*.py /app/
 COPY ros /app/ros
 WORKDIR /app
 # The scene + policy must walk before this image exists.
@@ -80,17 +84,23 @@ RUN python3 check_walk.py /opt/g1/scene.xml /opt/g1/motion.pt && python3 -m pyte
 CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u policy_node.py"]
 
 # awesome-humanoid's pc navigator (path_manager + movement_layer), mounted :ro at run time.
-FROM policy AS nav
+FROM pydeps AS navdeps
 RUN apt-update && apt-get install -y --no-install-recommends \
       ros-humble-grid-map-msgs python3-scipy python3-opencv \
       python3-tk python3-pil python3-pil.imagetk psmisc \
  && rm -rf /var/lib/apt/lists/*
+
+FROM navdeps AS nav
+COPY --from=policy /opt/g1 /opt/g1
+COPY --from=policy /app /app
+WORKDIR /app
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u policy_node.py"]
 COPY nav /app/nav
 RUN cd /app/nav && python3 -m pytest -q -p no:cacheprovider test_nav_config.py
 
 # The pc's Depth Anything pipeline (run_gridmap_and_traversability.py, mounted :ro at run
 # time) on the sim head camera's color, like the real G1 head camera in topic-input mode.
-FROM nav AS depth
+FROM navdeps AS depth
 ARG DA_SHA256=b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545
 # cpu by default; docker-compose.gpu.yml builds cu126 (the script picks cuda when present)
 ARG TORCH_INDEX=cpu
