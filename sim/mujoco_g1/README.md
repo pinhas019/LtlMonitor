@@ -19,7 +19,7 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | file | what |
 |---|---|
 | `Dockerfile` | `--target sim` (apt mujoco_ros2_control, plugins, depth_image_proc) and `--target policy` (torch CPU, unitree_sdk2py). Unitree's MJCF and `motion.pt` are fetched at pinned commits; the policy is checked against sha256 `cf668f75…` |
-| `make_scene.py` | Unitree's MJCF to the scene and ros2_control URDF, at image build: motors become position actuators with the policy's KP/KD; leg armature/damping/frictionloss; head camera pitched 40°; robot geoms moved to group 3, which the camera does not render; `stand` keyframe; obstacles from `scene.yaml` |
+| `make_scene.py` | Unitree's MJCF to the scene and ros2_control URDF, at image build: motors become position actuators with the policy's KP/KD; leg armature/damping/frictionloss; head camera pitched 40°; robot geoms moved to group 3, which the camera does not render; `stand` keyframe; obstacles from `scene.yaml` / `maze.yaml` |
 | `check_walk.py` | runs at policy-image build and fails the build unless the robot stands 10 s and walks ≥ 1 m in 5 s |
 | `walk_policy.py` | the policy, with no ROS dependency |
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
@@ -139,6 +139,21 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   ankle tilt feedback (gains 0.5-20, rate damping 0-0.3; the 2x40 Nm/rad ankles vs
   m g h ~230 Nm/rad); freezing the gait clock thrashes the legs and drifts metres. A true
   stand needs a policy trained to stand still or a balance controller.
+- **Arms.** `policy_node.ARM_POSE` holds them down at the sides as the real G1 walks
+  (shoulder pitch 0.3, roll +-0.25, elbow 0.97). At joint 0 the elbows sit at 90 deg with
+  the forearms forward. Walks as well: upright 3/3 offline runs of 35 s mixed commands.
+- **Config snapshot (`SIM_CONFIG`, default `./var/config`).** The containers mount a pinned
+  export of the config repo, not the live `~/awesome-humanoid/config` checkout: other
+  sessions switch its branches (2026-12-13: it went back to config 1.0.38, no
+  `paths.yaml`, and depth/nav/GUI exited). It must match the pc checkout: config 1.0.47
+  (a5ff6fa) for pc 1.0.24; 1.0.48+ writes paths as `@{key}`, which this pc does not expand.
+  `rm -rf var/config && mkdir var/config && git -C ~/awesome-humanoid/config archive a5ff6fa | tar -x -C var/config`
+- **Maze (`maze.yaml`, `docker-compose.maze.yml`).** Add `-f docker-compose.maze.yml` for
+  an 8 x 6 m maze of 1 m walls (three 2 m corridors, two U-turns) instead of the single
+  wall. Both scenes are built into the image; `G1_URDF` picks one. The navigator is the
+  pc's own local vision navigation: path_manager plans on its robot-local window (~4 m)
+  rebuilt from the Depth Anything cloud of the plain RGB head camera; it has no global
+  map, so give waypoints in line of sight: (5,0) (6,2) (1,2) (0,4) (5,4).
 - **Sim restarts.** The sim publishes `/path_manager/reset_odom_origin` 15 s after it
   starts, so a running navigator re-snaps to the robot's new (0,0) instead of steering to
   stale goals (seen: it walked in circles). Torch runs on 1 thread (it took 400% CPU and the
@@ -149,7 +164,10 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   `sudo: you do not exist in the passwd database`, `the image trav:curobo is not on this
   machine`, `mkdir: cannot create directory '/awesome-humanoid/pc/local': Read-only file
   system`, and the watchdog's `no agent certificate pin`, which is the safety gate refusing.
-  The running stack is unaffected.
+  The running stack is unaffected. Why: each row starts the real pc's own containers
+  (`sudo docker run ... trav:*`), writes `pc/local`, or needs the G1 agent's certificate.
+  In the sim, compose's services already are those processes (`navgui` = app, `nav`,
+  `movement`, `control`, `loco`); the console has no sudo, docker or agent, by design.
 - **Viewer panel.** `panel` (in `docker-compose.view.yml`, `viewer_panel.py`) opens a small
   "Viewer" window: it shows the robot and fits the camera on start, then **Fit scene**
   (the viewer's Ctrl+A) and **Show/hide robot** (key 3). It presses the viewer's keys

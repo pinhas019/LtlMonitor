@@ -5,7 +5,7 @@ import pytest
 
 import math
 
-from policy_node import PoseHold, command_order, ros_guard
+from policy_node import ARM_POSE, PoseHold, command_order, ros_guard
 from walk_policy import LEG_JOINTS, gravity_in_body
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +27,12 @@ def test_controller_lists_every_leg_joint_once():
     order = command_order(os.path.join(HERE, "ros", "controllers.yaml"))
     assert len(order) == len(set(order)) == 27
     assert all(n in order for n in LEG_JOINTS)
+
+
+def test_arm_pose_names_real_joints_mirrored():
+    order = command_order(os.path.join(HERE, "ros", "controllers.yaml"))
+    assert len(ARM_POSE) == 6 and all(n in order for n in ARM_POSE)
+    assert ARM_POSE["left_shoulder_roll_joint"] == -ARM_POSE["right_shoulder_roll_joint"] > 0
 
 
 def test_gravity_upright_is_minus_z():

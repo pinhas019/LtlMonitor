@@ -17,7 +17,7 @@ x-pc: &pc
     CONFIG_DIR: /awesome-humanoid/config
   volumes:
     - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-    - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+    - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
   working_dir: /awesome-humanoid/pc
   depends_on:
     policy: {condition: service_healthy}

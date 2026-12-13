@@ -33,7 +33,7 @@ x-op-env: &openv
   G1_LINK: local
 x-op-vol: &opvol
   - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-  - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+  - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
   - "${SIM_DATA:-./var}/operator:/data"
 
 services:
@@ -58,7 +58,7 @@ services:
     environment: {<<: [*openv, *x11]}
     volumes:
       - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+      - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
       - "${SIM_DATA:-./var}/operator:/data"
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"
@@ -71,7 +71,7 @@ services:
     environment: {<<: [*openv, *x11]}
     volumes:
       - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/awesome-humanoid/pc:ro"
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+      - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
       - "${SIM_DATA:-./var}/operator:/data"
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
       - "${XAUTHORITY:-/run/user/1000/gdm/Xauthority}:/tmp/.Xauthority:ro"

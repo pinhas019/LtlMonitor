@@ -63,7 +63,7 @@ services:
     volumes:
       # /workspaces/TRAV: the path the pc's scripts cd into (its images mount it there)
       - "${AWESOME_HUMANOID:-~/awesome-humanoid}/pc:/workspaces/TRAV:ro"
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+      - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
     working_dir: /workspaces/TRAV
     # The nav GUI's gridmap row in raw mode with a remote (G1 head) camera, as the app
     # builds it (metric_map_app._cmd_for), minus the head-servo flags (no servo here).
@@ -99,7 +99,7 @@ services:
       CONFIG_DIR: /awesome-humanoid/config
     volumes:
       - "${AWESOME_HUMANOID:-~/awesome-humanoid}/robot:/awesome-humanoid/robot:ro"
-      - "${AWESOME_HUMANOID:-~/awesome-humanoid}/config:/awesome-humanoid/config:ro"
+      - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
     working_dir: /awesome-humanoid/robot
     command: ["python3", "-u", "src/loco_server.py", "--iface", "lo",
               "--domain", "7", "--port", "18891"]
