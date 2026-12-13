@@ -107,7 +107,7 @@ Nothing reaches a real robot: every address is loopback. Details: [docs/system.m
 | `g1agent/` | `sim_agent.py` (the robot release's agent in a `sim` mode), `seed_local.py` (both `local.yaml`, sim cert/pin/token, expanded pc copies) |
 | `pcshim/` | `sudo` and `docker` stand-ins in the pc image: a row's `sudo docker run/exec` runs its payload in the console container |
 | `maps/`, `ros/sim_loop.sh`, `ros/map_selector.py` | extra maps; the sim's map switch (restarts only the sim process) |
-| `fetch_live.sh` | the verified live set into `var/live`, DA weights, `trav_interfaces` build, `var/g1console/` |
+| `fetch_live.sh` | each part's `dev` head into `var/live` (`verified`: the verified live set), DA weights, `trav_interfaces` build, `var/g1console/` |
 | `ros/mid360.py` | the MID-360 driver (the agent's `lidar` row): the MuJoCo lidar plugin's `/sim/livox/points` -> `/livox/lidar`, with noise and intensity |
 | `ros/fastdds.xml` | the sim's Fast DDS profile: 8 MB shared-memory segments, so camera frames skip UDP |
 | `test_*.py` | mocked unit tests, run at policy-image build |
@@ -303,12 +303,16 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   (shoulder pitch 0.3, roll +-0.25, elbow 0.97). At joint 0 the elbows sit at 90 deg with
   the forearms forward. Walks as well: upright 3/3 offline runs of 35 s mixed commands.
 - **The real live code (`fetch_live.sh`, `var/live/`).** The containers mount
-  awesome-humanoid's robot, pc, config and interfaces at the commits of the verified live
-  set (config `versions.yaml`; 2026-12-13: robot 1.0.19, pc 1.0.27, config 1.0.48,
-  interfaces 1.0.30), cloned from GitHub into `var/live` (gitignored), never the shared
-  `~/awesome-humanoid` checkout, whose branches other sessions switch (2026-12-13 it went
-  back to config 1.0.38 and depth/nav/GUI exited). `./fetch_live.sh` refreshes it;
-  `AWESOME_HUMANOID=<dir>` mounts another checkout.
+  awesome-humanoid's robot, pc, config and interfaces (`:ro`) at the head of each part's
+  `dev` branch: the code awesome-humanoid dev runs, whose submodules track `dev`. Not the
+  umbrella's own submodule pointers: they lag (2026-12-13 they were still at 2026-11-24).
+  The commits used are in `var/live/COMMITS`. `./fetch_live.sh` (or the `live` service)
+  refreshes them; `LIVE_REF=<branch>` takes another branch's heads, `LIVE_REF=verified` the
+  verified live set (config `versions.yaml`: what the deploy last proved on the robot).
+  `trav_interfaces` is rebuilt whenever the pc commit changes. Cloned from GitHub into
+  `var/live` (gitignored), never the shared `~/awesome-humanoid` checkout, whose branches
+  other sessions switch. After a refresh, restart the stack (`up -d --force-recreate`):
+  the containers read the code at start. `AWESOME_HUMANOID=<dir>` mounts another checkout.
 - **Maze (`maze.yaml`, `docker-compose.maze.yml`).** Add `-f docker-compose.maze.yml` for
   an 8 x 6 m maze of 1 m walls (three 2 m corridors, two U-turns) instead of the single
   wall. Both scenes are built into the image; `G1_URDF` picks one. The navigator is the
