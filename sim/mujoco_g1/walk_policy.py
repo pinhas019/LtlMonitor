@@ -5,6 +5,7 @@ unitree_rl_gym/deploy/deploy_mujoco/deploy_mujoco.py + configs/g1.yaml. The PD t
 policy expects runs inside the sim (make_scene.py's position actuators); this class
 only turns state into the 12 leg joint targets.
 """
+import functools
 import math
 
 import numpy as np
@@ -27,12 +28,19 @@ def upright(z, q_wxyz):
     return z > 0.5 and gravity_in_body(q_wxyz)[2] < -0.8
 
 
+@functools.lru_cache(maxsize=None)
+def _load(path):
+    """One TorchScript module per process: every reset builds a WalkPolicy, and a fresh
+    module's first calls took ~340 ms on a loaded host while the robot fell (2026-12-13)."""
+    return torch.jit.load(path, map_location="cpu")
+
+
 class WalkPolicy:
     def __init__(self, path):
         # One thread: the net is a small MLP; torch's default pool spun 4 cores at 400%
         # and starved the sim on a loaded host (the robot fell, 2026-12-10).
         torch.set_num_threads(1)
-        self.net = torch.jit.load(path, map_location="cpu")
+        self.net = _load(path)
         self.action = np.zeros(12)
         self.ticks = 0   # steps since start (the node's ready / fall timing)
         self.clock = 0   # steps since the gait cycle (re)started: the phase input
