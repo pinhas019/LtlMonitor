@@ -1,0 +1,15 @@
+#!/bin/bash
+# `sudo` for the sim's pc container: the rows' `sudo [-n|-S|-v|-k|-E|-H] [env K=V ...] cmd`.
+# The container user already owns what the rows touch, so run cmd as is. `sudo -v`,
+# `sudo -n true` succeed: the console then never asks for a password, as on a pc whose
+# sudoers has the g1-console rule.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -n|-S|-v|-k|-E|-H|-b) shift ;;
+    --) shift; break ;;
+    -*) echo "sudo-sim: option $1 is not modelled" >&2; exit 1 ;;
+    *) break ;;
+  esac
+done
+[ $# -eq 0 ] && exit 0
+exec "$@"

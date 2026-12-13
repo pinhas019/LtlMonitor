@@ -161,12 +161,13 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
 - **Arms.** `policy_node.ARM_POSE` holds them down at the sides as the real G1 walks
   (shoulder pitch 0.3, roll +-0.25, elbow 0.97). At joint 0 the elbows sit at 90 deg with
   the forearms forward. Walks as well: upright 3/3 offline runs of 35 s mixed commands.
-- **Config snapshot (`SIM_CONFIG`, default `./var/config`).** The containers mount a pinned
-  export of the config repo, not the live `~/awesome-humanoid/config` checkout: other
-  sessions switch its branches (2026-12-13: it went back to config 1.0.38, no
-  `paths.yaml`, and depth/nav/GUI exited). It must match the pc checkout: config 1.0.47
-  (a5ff6fa) for pc 1.0.24; 1.0.48+ writes paths as `@{key}`, which this pc does not expand.
-  `rm -rf var/config && mkdir var/config && git -C ~/awesome-humanoid/config archive a5ff6fa | tar -x -C var/config`
+- **The real live code (`fetch_live.sh`, `var/live/`).** The containers mount
+  awesome-humanoid's robot, pc, config and interfaces at the commits of the verified live
+  set (config `versions.yaml`; 2026-12-13: robot 1.0.19, pc 1.0.27, config 1.0.48,
+  interfaces 1.0.30), cloned from GitHub into `var/live` (gitignored), never the shared
+  `~/awesome-humanoid` checkout, whose branches other sessions switch (2026-12-13 it went
+  back to config 1.0.38 and depth/nav/GUI exited). `./fetch_live.sh` refreshes it;
+  `AWESOME_HUMANOID=<dir>` mounts another checkout.
 - **Maze (`maze.yaml`, `docker-compose.maze.yml`).** Add `-f docker-compose.maze.yml` for
   an 8 x 6 m maze of 1 m walls (three 2 m corridors, two U-turns) instead of the single
   wall. Both scenes are built into the image; `G1_URDF` picks one. The navigator is the
