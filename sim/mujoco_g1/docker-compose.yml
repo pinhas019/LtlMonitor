@@ -112,7 +112,7 @@ services:
 
   monitor:
     <<: *ros
-    # Built from skillMonitor deploy/feat-thor-row (f847b02, VERSION 1.0.0).
+    # Built from skillMonitor deploy/feat-thor-row (1bf77ef, VERSION 1.0.0; README "Monitor image").
     image: ${MONITOR_IMAGE:-skill-monitor/robot:dev}
     depends_on:
       policy: {condition: service_healthy}
