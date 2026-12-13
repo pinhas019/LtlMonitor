@@ -352,8 +352,12 @@ def main():
     # depth 1: the newest state only. With depth 10 a loaded host left the policy working
     # through old messages: after a reset it still read the fallen robot, its tilt feedback
     # kicked the upright one over, and every reset fell again (2026-12-13).
-    node.create_subscription(JointState, "/joint_states", on_joints, 1)
-    node.create_subscription(Odometry, "/odom", on_odom, 1)
+    # BEST_EFFORT: a RELIABLE depth-1 reader of the 450 Hz /odom got 2 Hz (the writer
+    # waits for acks); best effort delivers ~260 Hz (measured 2026-12-13).
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    newest = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+    node.create_subscription(JointState, "/joint_states", on_joints, newest)
+    node.create_subscription(Odometry, "/odom", on_odom, newest)
     # Warm the TorchScript net (its first calls are slow) before the first reset.
     warm = WalkPolicy(policy_path)
     for _ in range(5):
