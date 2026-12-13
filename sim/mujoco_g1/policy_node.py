@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RESET_SERVICE = "/mujoco_ros2_control_node/reset_world"
 READY_FILE = "/tmp/g1_policy_walking"
 READY_AFTER_TICKS = 100  # 2 s at 50 Hz
+STAND_Z = 0.793          # the stand keyframe's base height (make_scene.py), identity orientation
 # Arms down at the sides, as the real G1 walks (Unitree's arm pose). At 0 the elbows sit
 # at 90 deg, forearms forward: the "handshake" look. Walks as well (3/3 offline runs).
 ARM_POSE = {f"{s}_{j}_joint": v for s, sign in (("left", 1), ("right", -1))
@@ -174,6 +175,7 @@ def main():
     import rclpy
     from nav_msgs.msg import Odometry
     from sensor_msgs.msg import JointState
+    from mujoco_ros2_control_msgs.msg import FreeJointState
     from mujoco_ros2_control_msgs.srv import ResetWorld
     from std_msgs.msg import Float64MultiArray, String
 
@@ -199,17 +201,18 @@ def main():
 
     def ask_reset(why):
         asked["reset"] = why
+    # Any sim restart (a map from the panel, or the sim coming back after a crash) starts a
+    # fresh robot: its clock starts over, so a backwards /clock asks for a reset. (The
+    # latched /sim/mujoco_model missed a map switch once, 2026-12-13; the clock cannot.)
+    from rosgraph_msgs.msg import Clock
+    sim_t = {"last": None}
 
-    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                         reliability=ReliabilityPolicy.RELIABLE)
-    model = {"xml": None}
-
-    def on_model(m):   # the sim loaded another map (panel's map chooser): start over on it
-        if model["xml"] is not None and m.data != model["xml"]:
-            ask_reset(f"map {m.data}")
-        model["xml"] = m.data
-    node.create_subscription(String, "/sim/mujoco_model", on_model, latched)
+    def on_clock(m):
+        t = m.clock.sec + 1e-9 * m.clock.nanosec
+        if sim_t["last"] is not None and t < sim_t["last"] - 0.5:
+            ask_reset(f"sim restarted at t={t:.1f} s")
+        sim_t["last"] = t
+    node.create_subscription(Clock, "/clock", on_clock, 10)
     node.create_subscription(String, "/sim/reset_robot", lambda m: ask_reset(m.data or "panel"), 1)
     state = {}
 
@@ -249,18 +252,30 @@ def main():
             # Until the policy runs, command the keyframe's pose: the forward controller
             # otherwise holds its startup command and jolts the robot right after the reset.
             pub.publish(Float64MultiArray(data=targets.tolist()))
-        if len(state) < 8 or not reset.service_is_ready():
-            return  # sim not up yet
-        if phase["reset"] is None:
-            phase["reset"] = reset.call_async(ResetWorld.Request(keyframe="stand"))
-            return
-        if not phase["reset"].done():
-            return
+        # first: a reset call sent to a sim that then restarted never answers
         if asked["reset"] is not None:
             print(f"[policy] reset asked ({asked['reset']}): back to 'stand'", flush=True)
             asked["reset"], phase["reset"], policy, hold.held = None, None, None, None
             slew.cmd = (0.0, 0.0, 0.0)
             targets[leg_idx] = LEG_DEFAULT
+            return
+        if len(state) < 8 or not reset.service_is_ready():
+            return  # sim not up yet
+        if phase["reset"] is None:
+            # The keyframe restores positions but NOT velocities: after a fall the joints
+            # kept spinning (ankles 8-10 rad/s right after the teleport, 2026-12-13) and the
+            # robot toppled again within 0.5 s. Zero every joint's and the base's velocity.
+            req = ResetWorld.Request(keyframe="stand")
+            req.state_overrides.joint_states.name = list(order)
+            req.state_overrides.joint_states.velocity = [0.0] * len(order)
+            base = FreeJointState()
+            base.name = "pelvis"
+            base.pose.header.frame_id = "world"
+            base.pose.pose.position.z = STAND_Z
+            req.state_overrides.free_joints = [base]
+            phase["reset"] = reset.call_async(req)
+            return
+        if not phase["reset"].done():
             return
         if not phase["reset"].result().success:
             raise SystemExit(f"reset_world failed: {phase['reset'].result().message}")
@@ -316,7 +331,11 @@ def main():
             if not upright(state["z"], state["quat"]):
                 if not os.path.exists(READY_FILE):   # the first start: a broken sim, say so
                     raise SystemExit("fell within 2 s of the reset; not marking ready")
-                print("[policy] fell again while standing up; resetting to 'stand'", flush=True)
+                err = np.abs(targets[leg_idx] - state["q"])
+                print(f"[policy] fell again while standing up: z={state['z']:.2f} "
+                      f"g={np.round(gravity_in_body(state['quat']), 2).tolist()} max|target-q|="
+                      f"{err.max():.2f} rad ({LEG_JOINTS[int(err.argmax())]}), posture "
+                      f"{loco.posture()}; resetting to 'stand'", flush=True)
                 policy, phase["reset"], hold.held = None, None, None
                 slew.cmd = (0.0, 0.0, 0.0)
                 targets[leg_idx] = LEG_DEFAULT

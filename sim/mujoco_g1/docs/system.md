@@ -64,8 +64,14 @@ seeing topics with no data.
     (7,0) → (7,3) → (5,4).
 
 Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
-`ros/map_selector.py`); the container and every other service stay up. The policy then
-resets on the new map, and the MID-360 reloads it. A map is a `maps/<name>.yaml` (boxes,
+`ros/map_selector.py`); the container and every other service stay up. The policy resets
+whenever the sim restarts: it watches for /clock jumping back, because the latched
+/sim/mujoco_model missed one switch. A reset zeroes every joint and base velocity; the
+keyframe alone left the ankles spinning at 8–10 rad/s and the robot toppled again. The
+MID-360 reloads the map from /sim/mujoco_model. Closing the MuJoCo window stops the sim
+container; MuJoCo then segfaults on its way out, in libGLdispatch, which does no harm.
+Re-falls during the 2 s stand-up are logged with z, gravity, the worst leg tracking
+error and the FSM posture. A map is a `maps/<name>.yaml` (boxes,
 cylinders, `yaw_deg`, `floor` colours) and is built into the image.
 
 ## 2. What runs, and what is real
