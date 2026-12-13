@@ -87,42 +87,50 @@ def main():
 
     rclpy.init()
     node = rclpy.create_node("mid360_sim")
-    # the scene the sim actually loaded (ros/sim.launch.py latches it): never a mismatch
-    got = {}
+    hz = float(os.environ.get("MID360_HZ", "10"))
+    pts = int(float(os.environ.get("MID360_PTS_S", "200000")) / hz)
+    # the scene the sim actually loaded (ros/sim.launch.py latches it), reloaded when the
+    # viewer panel switches maps: never a mismatch
+    w = {"xml": None, "lidar": None}
+    state = {"stamp": None}
+
+    def load(xml):
+        model = mujoco.MjModel.from_xml_path(xml)
+        free = next(j for j in range(model.njnt) if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE)
+        w.update(xml=xml, lidar=Mid360(model, points=pts), qpos=model.qpos0.copy(),
+                 fadr=model.jnt_qposadr[free],
+                 jadr={model.joint(j).name: model.joint(j).qposadr[0] for j in range(model.njnt)})
+        state["stamp"] = None
+        print(f"[mid360] /livox/lidar from {xml}: {pts} pts x {hz:g} Hz, "
+              f"mount {MOUNT_XYZ} rpy {MOUNT_RPY_DEG} on torso_link", flush=True)
+
     latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
-    sub = node.create_subscription(String, "/sim/mujoco_model", lambda m: got.setdefault("xml", m.data), latched)
-    while "xml" not in got:
-        rclpy.spin_once(node, timeout_sec=1.0)
-    node.destroy_subscription(sub)
-    xml = got["xml"]
-    model = mujoco.MjModel.from_xml_path(xml)
-    hz = float(os.environ.get("MID360_HZ", "10"))
-    lidar = Mid360(model, points=int(float(os.environ.get("MID360_PTS_S", "200000")) / hz))
-    jadr = {model.joint(j).name: model.joint(j).qposadr[0] for j in range(model.njnt)}
-    free = next(j for j in range(model.njnt) if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE)
-    fadr = model.jnt_qposadr[free]
-    qpos = model.qpos0.copy()
-    state = {"stamp": None}
+    node.create_subscription(String, "/sim/mujoco_model",
+                             lambda m: m.data != w["xml"] and load(m.data), latched)
 
     pub = node.create_publisher(PointCloud2, "/livox/lidar", qos_profile_sensor_data)
     fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1)
               for i, n in enumerate(("x", "y", "z", "intensity"))]
 
     def on_odom(m):
+        if w["lidar"] is None:
+            return
         p, o = m.pose.pose.position, m.pose.pose.orientation
-        qpos[fadr:fadr + 7] = (p.x, p.y, p.z, o.w, o.x, o.y, o.z)
+        w["qpos"][w["fadr"]:w["fadr"] + 7] = (p.x, p.y, p.z, o.w, o.x, o.y, o.z)
         state["stamp"] = m.header.stamp
 
     def on_joints(m):
+        if w["lidar"] is None:
+            return
         for name, q in zip(m.name, m.position):
-            if name in jadr:
-                qpos[jadr[name]] = q
+            if name in w["jadr"]:
+                w["qpos"][w["jadr"][name]] = q
 
     def tick():
         if state["stamp"] is None:
             return
-        xyz = lidar.scan(qpos)
+        xyz = w["lidar"].scan(w["qpos"])
         data = np.column_stack([xyz, np.full(len(xyz), 100.0, np.float32)]).astype(np.float32)
         msg = PointCloud2(height=1, width=len(data), fields=fields, is_bigendian=False,
                           point_step=16, row_step=16 * len(data), is_dense=True,
@@ -133,8 +141,6 @@ def main():
     node.create_subscription(Odometry, "/odom", on_odom, 10)
     node.create_subscription(JointState, "/joint_states", on_joints, 10)
     node.create_timer(1.0 / hz, tick)
-    print(f"[mid360] /livox/lidar from {xml}: {lidar.n} pts x {hz:g} Hz, "
-          f"mount {MOUNT_XYZ} rpy {MOUNT_RPY_DEG} on torso_link", flush=True)
     rclpy.spin(node)
 
 

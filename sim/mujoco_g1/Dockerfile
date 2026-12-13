@@ -37,8 +37,15 @@ RUN curl -fsSL -o /opt/g1/motion.pt \
       https://raw.githubusercontent.com/unitreerobotics/unitree_rl_gym/${RL_GYM_SHA}/deploy/pre_train/g1/motion.pt \
     && echo "${POLICY_SHA256}  /opt/g1/motion.pt" | sha256sum -c -
 COPY make_scene.py scene.yaml maze.yaml /build/
+COPY maps /build/maps
+# The maps the viewer panel offers (/opt/g1/maps.yaml: name -> URDF): wall (scene.yaml),
+# maze, and every maps/<name>.yaml.
 RUN cd /opt/g1 && python3 /build/make_scene.py g1.xml /build/scene.yaml /opt/g1/scene.xml /opt/g1/g1.urdf \
-    && python3 /build/make_scene.py g1.xml /build/maze.yaml /opt/g1/maze.xml /opt/g1/maze.urdf
+    && python3 /build/make_scene.py g1.xml /build/maze.yaml /opt/g1/maze.xml /opt/g1/maze.urdf \
+    && printf 'wall: /opt/g1/g1.urdf\nmaze: /opt/g1/maze.urdf\n' > /opt/g1/maps.yaml \
+    && for f in /build/maps/*.yaml; do n=$(basename $f .yaml); \
+         python3 /build/make_scene.py g1.xml $f /opt/g1/$n.xml /opt/g1/$n.urdf \
+         && echo "$n: /opt/g1/$n.urdf" >> /opt/g1/maps.yaml; done
 
 FROM base AS sim
 RUN apt-update && apt-get install -y --no-install-recommends \
@@ -51,7 +58,7 @@ COPY ros /app/ros
 # Headless: the camera plugin renders through EGL: Mesa (CPU), or the NVIDIA driver
 # under docker-compose.gpu.yml.
 ENV MUJOCO_GL=egl EGL_PLATFORM=surfaceless
-CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec ros2 launch /app/ros/sim.launch.py"]
+CMD ["/app/ros/sim_loop.sh"]
 
 # Viewer panel (Fit / show robot) beside the MuJoCo window; docker-compose.view.yml.
 FROM base AS panel
@@ -59,7 +66,7 @@ RUN apt-update && apt-get install -y --no-install-recommends python3-tk xdotool 
     && rm -rf /var/lib/apt/lists/*
 COPY viewer_panel.py /app/
 RUN python3 /app/viewer_panel.py --selftest
-CMD ["python3", "/app/viewer_panel.py"]
+CMD ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 /app/viewer_panel.py"]
 
 # Libraries only (no sim files): policy and nav build on it; depth builds on navdeps, so a
 # scene or code change does not reinstall depth's 3 GB CUDA torch.

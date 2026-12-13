@@ -78,11 +78,19 @@ def build(src, cfg):
     cam.alt.xyaxes = optical_xyaxes(CAMERA["rpy_deg"])
     # Walls are lit from above only: their sides render near black, and Depth Anything
     # (and an operator) cannot see them. Emission shows their own colour.
+    # Obstacles: box (size = half extents) or cylinder (size = [radius, half height]),
+    # optional yaw_deg. The map's floor colours (floor: [rgb1, rgb2]) recolour the checker.
+    shapes = {"box": mujoco.mjtGeom.mjGEOM_BOX, "cylinder": mujoco.mjtGeom.mjGEOM_CYLINDER}
     for ob in cfg.get("obstacles", []):
         mat = spec.add_material(name=f"{ob['name']}_mat", rgba=ob.get("rgba", [0.8, 0.4, 0.2, 1]),
-                                emission=cfg.get("wall_emission", 0.5))
-        spec.worldbody.add_geom(name=ob["name"], type=mujoco.mjtGeom.mjGEOM_BOX,
-                                pos=ob["pos"], size=ob["size"], material=mat.name)
+                                emission=ob.get("emission", cfg.get("wall_emission", 0.5)))
+        yaw = math.radians(ob.get("yaw_deg", 0.0))
+        spec.worldbody.add_geom(name=ob["name"], type=shapes[ob.get("type", "box")],
+                                pos=ob["pos"], size=ob["size"], material=mat.name,
+                                quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+    if "floor" in cfg:
+        tex = next(t for t in spec.textures if t.name == "groundplane")
+        tex.rgb1, tex.rgb2 = cfg["floor"]
     # "stand": legs at the policy's default pose, targets matching, so the sim starts
     # in the pose the policy was trained from instead of straight-legged.
     m = spec.compile()
