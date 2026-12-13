@@ -27,6 +27,7 @@ GPU (2026-12-10): toolkit installed; run with `-f docker-compose.gpu.yml` (camer
 OPEN: AUTO on the GPU not tested yet (on CPU it fell). The robot steps in place at zero command (policy; a PD stand falls, see README).
 Viewer: without the GPU overlay software GL, capped at 2 threads; press `3` for the robot. Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
 `3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
+Monitor host config = the robot's (2026-12-13): `monitor/host.yaml` now equals config 1.0.50 `pc/skill_monitor.yaml` (odom `/t265/odom/sample`, points `qos: sensor_data`, goal `/next_waypoint`); checked by the image's `host_config check`. NOT yet re-run: the harness (walk + push) on the new binding. Monitor image source `deploy/feat-thor-row` (1bf77ef) is not on origin: another pc cannot build it yet.
 
 SIM2REAL PLAN (user 2026-12-13: "do it all"; as close to the real system as possible). Milestones, each a commit:
 - M1 falls: live stack fell 2 of 3 starts in the maze; isolated sim+policy (falltest: own ROS/loco domains,

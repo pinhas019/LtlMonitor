@@ -13,7 +13,9 @@ UDP <3f> --> loco (awesome-humanoid robot/src/loco_server.py, unchanged, mounted
                  ^                                                                  |
                  +--------------------- /odom, /joint_states -----------------------+
 sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
-     + depth_image_proc --> /depth_anything/points --> monitor (skill-monitor/robot)
+     + depth (pc Depth Anything) --> /depth_anything/points --+
+     + t265_odom.py --> /t265/odom/sample -------------------+--> monitor (skill-monitor/robot,
+                                                                  monitor/host.yaml = the robot's bindings)
 ```
 
 ## Quick start on another pc
@@ -99,7 +101,7 @@ Nothing reaches a real robot: every address is loopback. Details: [docs/system.m
 | `loco_service.py` | `LocoState`: every loco api the live robot code calls (GET 7001-7005, SET 7101-7105 and 7107 speed mode), the FSM (0 zero, 1 damp, 4 lock, 500 normal, 801 run; velocity only in 500/801/802) and the 1 s dead-man; `serve()` refuses any iface but `lo` (domain 0 on lo: console mode) |
 | `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
-| `monitor/host.yaml` | monitor host config with the stack's own topic names |
+| `monitor/host.yaml` | monitor host config: the robot's own bindings (= config `pc/skill_monitor.yaml`) |
 | `harness.py` | end-to-end check (compose service `harness`) |
 | `docker-compose.operator.yml` | the nav GUI + G1 console on X, with `control_layer`; `nav/operator_overlay.yaml`, `nav/operator_check.py` |
 | `docker-compose.nav.yml`, `nav/` | the pc navigator drives the sim: `sim_overlay.yaml` (sim config layer), `nav_config.py` (merges it onto the host config), `nav_check.py` (circle check) |
@@ -365,8 +367,9 @@ Then drive it like the control node would: UDP `struct.pack("<3f", vx, vy, wz)` 
 `127.0.0.1:18891`.
 
 - **Monitor image.** `skill-monitor/robot:dev` is not built by this branch: its
-  Dockerfile is on `deploy/feat-thor-row` (VERSION 1.0.0). The local image used here
-  carries no revision label; f847b02, that branch's head, is inferred. Build it with:
+  Dockerfile is on `deploy/feat-thor-row` (VERSION 1.0.0, head 1bf77ef; NOT on origin yet, so
+  another pc cannot build it until that branch is pushed and tagged v1.0.0). The local image
+  carries no revision label; its tree is 1bf77ef's (f847b02 before a rebase). Build it with:
   `git archive deploy/feat-thor-row | docker build -f deploy/Dockerfile.robot -t skill-monitor/robot:dev -`
   (run it in the skillMonitor repo; this recipe was not run here, so the image under test was not overwritten).
   Override the image with `MONITOR_IMAGE`.
@@ -420,9 +423,10 @@ Results on the dev PC (2026-12-09):
 - **Unitree inputs.** `unitree_sdk2py` is not on PyPI, and a pip install from git drops
   its `g1/`, `b2/` and `h1/` (no `__init__.py`). The image uses a pinned checkout on
   `PYTHONPATH`, the commit the dev PC runs.
-- **Point-cloud QoS.** `depth_image_proc` publishes best-effort on Humble, but the
-  monitor subscribes reliable. A stock `topic_tools relay` with `qos_overrides`
-  republishes it.
+- **Point-cloud QoS.** The monitor binds `points` with `qos: sensor_data` (best effort), as
+  on the robot: it matches a reliable or a best-effort publisher and never backpressures
+  perception. (An earlier `depth_image_proc` stage published best-effort to a reliable
+  subscription and needed a `topic_tools relay`; the pc's own Depth Anything replaced both.)
 - **Startup order.** The sim runs from launch, so the robot has fallen before the policy
   is up. `policy_node` commands the stand pose, calls `reset_world` to the `stand`
   keyframe, and marks itself healthy only after 2 s upright under the policy. `loco` and
@@ -444,7 +448,8 @@ Results on the dev PC (2026-12-09):
   `pilot/ansible-deploy` with uncommitted docs changes, at pc 1.0.6 `dev` + those).
 - **`/odom` comes from mujoco_ros2_control's free joint.** Its twist linear is in the
   world frame and its angular in the body frame. The real sportmode odom bridge may
-  differ. The monitor's `fell_over` uses only the pose.
+  differ. The monitor reads `/t265/odom/sample` (the robot's binding): roll, pitch and z
+  pass through from the truth, so `fell_over` sees the true posture; x, y, yaw drift.
 - **The depth cloud excludes the robot's own body.** Robot geoms are hidden from the
   camera, so the cloud never contains the robot, which a real head camera can see. Sky
   pixels come back at the far plane.
