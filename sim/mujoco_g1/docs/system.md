@@ -31,9 +31,11 @@ docker compose $C down                                    # stop (not the window
 ```
 
 The `live` setup step does four things:
-1. Clones awesome-humanoid robot, pc, config and interfaces into `var/live/` at the
-   commits of the verified live set (config `versions.yaml` on `dev`; `LIVE_REF=<ref>`
-   picks another ref).
+1. Clones awesome-humanoid robot, pc, config and interfaces into `var/live/` at the head
+   of each part's `dev` branch, the code awesome-humanoid dev runs, and writes the commits
+   to `var/live/COMMITS`. `LIVE_REF=<branch>` takes another branch; `LIVE_REF=verified`
+   takes the verified live set (config `versions.yaml`) instead. Rerun it and
+   `up -d --force-recreate` to move the sim to newer dev code.
 2. Downloads the Depth Anything V2 metric weights and checks their sha256.
 3. Builds `trav_interfaces` into the pc release, as the deploy's build-artifacts stage does.
 4. Creates `var/g1console/`.
