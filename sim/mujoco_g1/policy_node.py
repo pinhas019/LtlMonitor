@@ -10,6 +10,7 @@ Refuses ROS domain 0 and a non-localhost ROS graph: the sim never joins the lab'
 import math
 import os
 import sys
+import time
 
 import numpy as np
 import yaml
@@ -52,6 +53,15 @@ class PoseHold:
                 clip(self.KP_XY * (-s * ex + c * ey), self.MAX_V),
                 clip(self.KP_YAW * math.atan2(math.sin(hyaw - yaw), math.cos(hyaw - yaw)),
                      self.MAX_W))
+
+
+# The policy's trained command range (unitree_rl_gym: lin_vel_x/y, ang_vel_yaw in [-1, 1]).
+# The pc asks for up to 1.2 m/s, 2 rad/s; the real firmware saturates, it does not fault.
+CMD_LIMIT = (1.0, 1.0, 1.0)
+
+
+def saturate(cmd):
+    return tuple(max(-m, min(m, float(c))) for c, m in zip(cmd, CMD_LIMIT))
 
 
 def ros_guard(env):
@@ -113,8 +123,16 @@ def main():
     phase = {"reset": None}
     hold = PoseHold()
 
+    late = {"t": None}
+
     def tick():
         nonlocal policy
+        # The real G1's controller has its own computer; here the host's load can delay a
+        # tick, and the policy then acts on a stale step. Say so: falls follow late ticks.
+        now = time.monotonic()
+        if late["t"] is not None and now - late["t"] > 1.5 * POLICY_DT and policy is not None:
+            print(f"[policy] late tick: {1000 * (now - late['t']):.0f} ms", flush=True)
+        late["t"] = now
         if policy is None:
             # Until the policy runs, command the keyframe's pose: the forward controller
             # otherwise holds its startup command and jolts the robot right after the reset.
@@ -133,7 +151,8 @@ def main():
             print("sim reset to 'stand'; policy walking", flush=True)
             return  # next tick reads post-reset state
         targets[leg_idx] = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
-                                       hold.command(loco.velocity(), *state["xy"], state["yaw"]))
+                                       saturate(hold.command(loco.velocity(), *state["xy"],
+                                                             state["yaw"])))
         pub.publish(Float64MultiArray(data=targets.tolist()))
         if policy.ticks == READY_AFTER_TICKS:
             if not upright(state["z"], state["quat"]):

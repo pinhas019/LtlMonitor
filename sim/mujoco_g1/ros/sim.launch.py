@@ -1,6 +1,8 @@
 """G1 sim: mujoco_ros2_control + stock plugins. No hand-written bridge.
 
-  /odom                      nav_msgs/Odometry   mujoco_ros2_control core (free joint)
+  /odom                      nav_msgs/Odometry   mujoco_ros2_control core (free joint), truth
+  /t265/odom/sample          t265_odom.py: the real T265's topic, with its kind of drift;
+                             the navigator reads it, as on the robot
   /joint_states              joint_state_broadcaster
   /position_controller/commands  <- policy_node (27 joint targets, 50 Hz)
   /camera/color/image_raw, /camera/color/camera_info   CameraPlugin, head camera, 640x480
@@ -41,4 +43,5 @@ def generate_launch_description():
     renav = TimerAction(period=15.0, actions=[ExecuteProcess(output="both", cmd=[
         "timeout", "60", "ros2", "topic", "pub", "-w", "1", "--once",
         "/path_manager/reset_odom_origin", "std_msgs/msg/String", "{data: sim-start}"])])
-    return LaunchDescription([sim, *spawners, renav])
+    t265 = ExecuteProcess(output="both", cmd=["python3", "-u", os.path.join(HERE, "t265_odom.py")])
+    return LaunchDescription([sim, *spawners, renav, t265])

@@ -34,7 +34,7 @@ x-ros: &ros
     ROS_LOCALHOST_ONLY: "1"
     HOME: /tmp
     PYTHONUNBUFFERED: "1"
-    LOCO_DDS_DOMAIN: "7"
+    LOCO_DDS_DOMAIN: "${LOCO_DDS_DOMAIN:-7}"
     LOCO_UDP_PORT: "18891"
 
 services:
@@ -66,14 +66,16 @@ services:
       - "${SIM_CONFIG:-./var/config}:/awesome-humanoid/config:ro"
     working_dir: /workspaces/TRAV
     # The nav GUI's gridmap row in raw mode with a remote (G1 head) camera, as the app
-    # builds it (metric_map_app._cmd_for), minus the head-servo flags (no servo here).
+    # builds it (metric_map_app._cmd_for), flags included: with no /head/state publisher
+    # (the real G1 has no servo either) the head transform is the identity.
     command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u
       src/main/run_gridmap_and_traversability.py
       --config /awesome-humanoid/config/pc/gridmap_traversability.yaml
       --checkpoint /opt/models/depth_anything_v2_metric_hypersim_vits.pth
       --no-gridmap-nodes --no-genie --pointcloud-source depth_anything
       --color-topic /camera/color/image_raw --color-info-topic /camera/color/camera_info
-      --cam-width 640 --cam-height 480"]
+      --cam-width 640 --cam-height 480
+      --head-state-topic /head/state --head-mount-pitch-deg 81.0 --camera-clock-offset-s 0.17"]
     depends_on: [sim]
 
   policy:

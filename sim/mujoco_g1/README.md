@@ -19,7 +19,7 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | file | what |
 |---|---|
 | `Dockerfile` | `--target sim` (apt mujoco_ros2_control, plugins, depth_image_proc) and `--target policy` (torch CPU, unitree_sdk2py). Unitree's MJCF and `motion.pt` are fetched at pinned commits; the policy is checked against sha256 `cf668f75…` |
-| `make_scene.py` | Unitree's MJCF to the scene and ros2_control URDF, at image build: motors become position actuators with the policy's KP/KD; leg armature/damping/frictionloss; head camera pitched 40°; robot geoms moved to group 3, which the camera does not render; `stand` keyframe; obstacles from `scene.yaml` / `maze.yaml` |
+| `make_scene.py` | Unitree's MJCF to the scene and ros2_control URDF, at image build: motors become position actuators with the policy's KP/KD; leg armature/damping/frictionloss; head camera at the real D435i's hand-eye calibration (pelvis, 47.54° down); robot geoms moved to group 3, which the camera does not render; `stand` keyframe; obstacles from `scene.yaml` / `maze.yaml` |
 | `check_walk.py` | runs at policy-image build and fails the build unless the robot stands 10 s and walks ≥ 1 m in 5 s |
 | `walk_policy.py` | the policy, with no ROS dependency |
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
@@ -115,7 +115,8 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   the navigator; two would fight). Its banner reads NOT ACTIVE because it did not start
   the processes itself.
 - **Camera and depth, as on the real robot.** The sim renders a 640x480 RGB camera at the
-  G1's own head camera mount (Unitree's `d435_joint`, 47.6 deg down) on
+  real G1 head D435i's hand-eye calibration (config `pick_place.yaml` cameras.g1_head:
+  pelvis frame, xyz 0.0397 0.0343 0.4848, rpy -0.11 47.54 1.46 deg; `test_make_scene.py`) on
   `/camera/color/image_raw` + `camera_info`. The `depth` service runs the pc's
   `run_gridmap_and_traversability.py` unchanged (raw mode, remote-camera topic input,
   Depth Anything V2 metric hypersim vits, weights sha256-checked at build) ->
@@ -139,6 +140,24 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   ankle tilt feedback (gains 0.5-20, rate damping 0-0.3; the 2x40 Nm/rad ankles vs
   m g h ~230 Nm/rad); freezing the gait clock thrashes the legs and drifts metres. A true
   stand needs a policy trained to stand still or a balance controller.
+- **Closer to the real robot (2026-12-13).** Real setup per the user: fixed head D435i,
+  no head servo, A* always.
+  - *Odometry:* `ros/t265_odom.py` publishes `/t265/odom/sample`, the real T265 topic,
+    from the sim's truth with a 1 % distance scale error, a heading random walk
+    (0.003 rad/sqrt(s)) and 3 mm noise (`T265_*` env). The navigator reads it unchanged;
+    the checks still grade against the true `/odom`.
+  - *Navigator config:* `nav/sim_overlay.yaml` keeps only real differences: depth source
+    topic, A*/legacy recovery (as the robot runs; the host file says cf_dwa_move/path_seek),
+    waypoints from the GUI. Speeds and `grid_max_age_s` are the host's.
+  - *Speed:* the pc asks up to 1.2 m/s and 2 rad/s, the console stick up to 3 m/s
+    (medium) or 9 m/s (max). The policy was trained to 1 (m/s, rad/s): `policy_node.saturate`
+    caps there, as the firmware saturates. Uncapped, 3 m/s from the stick felled it.
+    Checked offline: 12/12 upright at the caps.
+  - *Depth row:* the app's exact flags, `--head-state-topic /head/state` etc.; with no
+    `/head/state` (no servo, as on the robot) the head transform is the identity.
+  - *Diagnostics:* the policy logs `[loco] velocity ...` on every command change and
+    `[policy] late tick` when a 20 ms step comes >30 ms late (host load; the real
+    controller has its own computer).
 - **Arms.** `policy_node.ARM_POSE` holds them down at the sides as the real G1 walks
   (shoulder pitch 0.3, roll +-0.25, elbow 0.97). At joint 0 the elbows sit at 90 deg with
   the forearms forward. Walks as well: upright 3/3 offline runs of 35 s mixed commands.
@@ -288,6 +307,24 @@ Results on the dev PC (2026-12-09):
 - **`collision_imminent` is not verified.** Measured on the ray-cast version of this
   camera, `collision_risk` fires only within about 0.3 m of the pelvis.
 - **Viewer is opt-in.** Headless by default; `docker-compose.view.yml` opens it (see Run).
+- **Closer to the real robot (2026-12-13).** Real setup per the user: fixed head D435i,
+  no head servo, A* always.
+  - *Odometry:* `ros/t265_odom.py` publishes `/t265/odom/sample`, the real T265 topic,
+    from the sim's truth with a 1 % distance scale error, a heading random walk
+    (0.003 rad/sqrt(s)) and 3 mm noise (`T265_*` env). The navigator reads it unchanged;
+    the checks still grade against the true `/odom`.
+  - *Navigator config:* `nav/sim_overlay.yaml` keeps only real differences: depth source
+    topic, A*/legacy recovery (as the robot runs; the host file says cf_dwa_move/path_seek),
+    waypoints from the GUI. Speeds and `grid_max_age_s` are the host's.
+  - *Speed:* the pc asks up to 1.2 m/s and 2 rad/s, the console stick up to 3 m/s
+    (medium) or 9 m/s (max). The policy was trained to 1 (m/s, rad/s): `policy_node.saturate`
+    caps there, as the firmware saturates. Uncapped, 3 m/s from the stick felled it.
+    Checked offline: 12/12 upright at the caps.
+  - *Depth row:* the app's exact flags, `--head-state-topic /head/state` etc.; with no
+    `/head/state` (no servo, as on the robot) the head transform is the identity.
+  - *Diagnostics:* the policy logs `[loco] velocity ...` on every command change and
+    `[policy] late tick` when a 20 ms step comes >30 ms late (host load; the real
+    controller has its own computer).
 - **Arms.** They are held at 0 by stiff position actuators. Velocity is accepted in any
   FSM state.
 - **Untested here.** `g1_mode.py` (`Start()`, api 7107).

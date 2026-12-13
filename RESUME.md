@@ -28,6 +28,18 @@ OPEN: AUTO on the GPU not tested yet (on CPU it fell). The robot steps in place 
 Viewer: without the GPU overlay software GL, capped at 2 threads; press `3` for the robot. Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
 `3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
 
+SIM2REAL PLAN (user 2026-12-13: "do it all"; as close to the real system as possible). Milestones, each a commit:
+- M1 falls: live stack fell 2 of 3 starts in the maze; isolated sim+policy (falltest: own ROS/loco domains,
+  `-p g1test`) stands 6/7 incl. viewer, timing exact. Loco now logs every velocity/FSM change -> rerun full stack.
+- M2 camera at the real hand-eye calibration (pelvis, pick_place.yaml g1_head mount). Done in code.
+- M3 T265-like odom node -> /t265/odom/sample (scale error, yaw random walk, noise); drop sim odom overrides.
+- M4 overlay minimal: grid_max_age (GPU fast now), speeds (policy saturates at its trained range like the
+  firmware), planner cf_dwa_move + path_seek with a sim head-servo service (/head/set_pose, /head/state).
+- M5 image realism: textures, noise/blur, color 640x480 at 30 fps like system.yaml.
+- M6 START ALL rows: sim-only sudo-docker shim + virtual G1 agent (sim cert, refuses the real G1).
+- M7 a locomotion policy that stands still (checked offline first: 30 s idle, cm drift, walks 0.3 m/s).
+Config: containers mount SIM_CONFIG (var/config = git archive of config a5ff6fa, 1.0.47, matches pc 1.0.24).
+
 ---
 
 # Session 6 — the monitor on a system it cannot see, and an RA-L draft (2026-11-30)
