@@ -182,8 +182,16 @@ saturated there, as the firmware saturates. The console stick sends up to 3 m/s
 (medium) and 9 m/s (max).
 
 **Not exercised through the sim agent:**
-- FSM, speed and E-STOP. `lib/g1_mode.py` reads loco APIs 7002/7003, which the sim's
-  `LocoState` does not serve (it serves 7001/7101/7105).
+- The FSM's effect on the robot. `LocoState` serves every loco api the live code calls
+  (7001-7005 reads, 7101-7105 and 7107 sets), so `g1_mode.py`, which the agent's FSM and
+  speed actions run (iface `lo`, domain 0 in console mode), gets the robot's answers. Two of those answers are measured on the robot:
+  7102/7103/7104 return 7301 in 500/801, and 7107 needs `_RegistApi`. The values read back
+  (`fsm_mode`, `balance_mode`, heights) are not measured (`ponytail:` in the code). Only the
+  velocity follows the FSM: it is zero outside 500/801/802. `policy_node.py` does not read
+  `LocoState.posture()` (`walk`/`lock`/`damp`/`zero`), so damp and zero do not drop the sim
+  robot. The speed mode is stored but has no effect, because the policy saturates at 1 m/s.
+  The agent's `fsm_get` reads `speed_mode=` from `--status`, which `g1_mode.py` never prints,
+  so it is `None` on the robot too.
 - E-STOP needs sudo and docker in the `g1` container, which it does not have.
 
 **The lidar sees only the static scene.** Moving objects and the robot's own arms are

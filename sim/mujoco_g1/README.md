@@ -23,7 +23,7 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `check_walk.py` | runs at policy-image build and fails the build unless the robot stands 10 s and walks ≥ 1 m in 5 s |
 | `walk_policy.py` | the policy, with no ROS dependency |
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
-| `loco_service.py` | `LocoState` (7001/7101/7105, 1 s dead-man); `serve()` refuses any iface but `lo` (domain 0 on lo: console mode) |
+| `loco_service.py` | `LocoState`: every loco api the live robot code calls (GET 7001-7005, SET 7101-7105 and 7107 speed mode), the FSM (0 zero, 1 damp, 4 lock, 500 normal, 801 run; velocity only in 500/801/802) and the 1 s dead-man; `serve()` refuses any iface but `lo` (domain 0 on lo: console mode) |
 | `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
 | `monitor/host.yaml` | monitor host config with the stack's own topic names |
@@ -376,9 +376,11 @@ Results on the dev PC (2026-12-09):
   - *Diagnostics:* the policy logs `[loco] velocity ...` on every command change and
     `[policy] late tick` when a 20 ms step comes >30 ms late (host load; the real
     controller has its own computer).
-- **Arms.** They are held at 0 by stiff position actuators. Velocity is accepted in any
-  FSM state.
-- **Untested here.** `g1_mode.py` (`Start()`, api 7107).
+- **Arms.** They are held at 0 by stiff position actuators.
+- **FSM.** `LocoState` answers `g1_mode.py` (`--status`, `normal`/`run`/`lock`/`damp`/`zero`,
+  `--fsm`, `--speed`). Outside 500/801/802 the velocity reads zero. The policy does not act
+  on damp/zero/lock yet (`LocoState.posture()`, see docs/system.md). Checked offline: the
+  live `g1_mode.py` against `LocoState` on domain 0, `lo`, in a `--network none` container.
 - **Not simulated.** Livox lidar and IMU, `rt/lowstate`, hands.
 
 ## Next
