@@ -34,11 +34,21 @@ class WalkPolicy:
         torch.set_num_threads(1)
         self.net = torch.jit.load(path, map_location="cpu")
         self.action = np.zeros(12)
-        self.ticks = 0
+        self.ticks = 0   # steps since start (the node's ready / fall timing)
+        self.clock = 0   # steps since the gait cycle (re)started: the phase input
+
+    @property
+    def phase(self):
+        """Gait clock in [0, 1) for the next step: both feet are down near 0 and 0.5."""
+        return (self.clock * POLICY_DT) % GAIT_PERIOD / GAIT_PERIOD
+
+    def restart_gait(self):
+        """Begin a new gait cycle at the next step, as from the 'stand' keyframe."""
+        self.clock = 0
 
     def step(self, ang_vel_body, q_wxyz, leg_q, leg_dq, cmd):
         """One 50 Hz tick -> 12 leg position targets (rad)."""
-        phase = (self.ticks * POLICY_DT) % GAIT_PERIOD / GAIT_PERIOD
+        phase = self.phase
         obs = np.concatenate([
             np.asarray(ang_vel_body) * ANG_VEL_SCALE, gravity_in_body(q_wxyz),
             np.asarray(cmd) * CMD_SCALE, np.asarray(leg_q) - LEG_DEFAULT,
@@ -48,4 +58,5 @@ class WalkPolicy:
         with torch.no_grad():
             self.action = self.net(torch.from_numpy(obs).unsqueeze(0)).numpy().squeeze(0)
         self.ticks += 1
+        self.clock += 1
         return self.action * ACTION_SCALE + LEG_DEFAULT

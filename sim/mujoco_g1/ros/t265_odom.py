@@ -74,7 +74,10 @@ def main():
         o.x = cz * q.x - sz * q.y
         o.y = cz * q.y + sz * q.x
         o.z = cz * q.z + sz * q.w
-        out.twist = m.twist  # body-frame velocities, as the driver reports them
+        # /odom's linear twist is world-frame (measured 2026-12-13: at 85 deg yaw it matched
+        # d(position)/dt), angular body-frame. Passed through; the real T265 driver's twist
+        # frame is not checked here.
+        out.twist = m.twist
         pub.publish(out)
 
     node.create_subscription(Odometry, "/odom", on_odom, 50)

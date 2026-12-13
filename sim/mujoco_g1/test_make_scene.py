@@ -16,3 +16,15 @@ def test_axes_stay_orthonormal_with_roll_and_yaw():
     x, y = v[:3], v[3:]
     assert abs(sum(a * a for a in x) - 1) < 1e-9 and abs(sum(a * a for a in y) - 1) < 1e-9
     assert abs(sum(a * b for a, b in zip(x, y))) < 1e-9
+
+
+def test_every_hinge_has_rotor_armature():
+    """A wrist without armature buzzes under the upper-body PD (2026-12-13)."""
+    import os
+    import mujoco
+    import pytest
+    if not os.path.exists("/opt/g1/maze.xml"):
+        pytest.skip("the scene is built into the image")
+    m = mujoco.MjModel.from_xml_path("/opt/g1/maze.xml")
+    hinges = [j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE]
+    assert hinges and all(m.dof_armature[m.jnt_dofadr[j]] >= 0.01 for j in hinges)

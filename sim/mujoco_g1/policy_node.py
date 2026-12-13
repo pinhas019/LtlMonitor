@@ -16,7 +16,7 @@ import numpy as np
 import yaml
 
 from loco_service import LocoState, serve
-from walk_policy import LEG_DEFAULT, LEG_JOINTS, POLICY_DT, WalkPolicy, upright
+from walk_policy import LEG_DEFAULT, LEG_JOINTS, POLICY_DT, WalkPolicy, gravity_in_body, upright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESET_SERVICE = "/mujoco_ros2_control_node/reset_world"
@@ -53,6 +53,78 @@ class PoseHold:
                 clip(self.KP_XY * (-s * ex + c * ey), self.MAX_V),
                 clip(self.KP_YAW * math.atan2(math.sin(hyaw - yaw), math.cos(hyaw - yaw)),
                      self.MAX_W))
+
+
+class StandBalance:
+    """Zero command -> stand still, as the real G1's firmware does.
+
+    Unitree's policy cannot stand: its gait clock never stops, and freezing or slowing
+    the clock, blending or low-passing its targets all measured worse (2026-12-13). So at
+    zero command, once the body has slowed below VEL_IN, the policy's targets are frozen
+    and ramp to a stand (a foot still in the air is put down): the policy's default pose
+    with feedback,
+      ankle pitch += ANKLE_BIAS + KP_TILT * tilt_x + KD_RATE * pitch_rate + KV_X * v_x
+      hip roll    += KP_HROLL * tilt_y + KV_Y * v_y
+    The ankle bias is what makes it hold: the default pose puts the centre of mass ~5 cm
+    ahead of the ankles (0.2 rad of sag on the 40 Nm/rad ankles); the earlier
+    tilt-feedback attempt (README) had none. The velocity terms damp the sway after a stop.
+    A command, or the tilt / body rate a push leaves, hands straight back to the policy,
+    its gait clock restarted, which steps to recover, then stands again.
+    It starts standing: the sim resets to the 'stand' keyframe, the default pose.
+    ponytail: hand-tuned linear feedback on the IMU and body velocity, offline on maze.xml
+    with arm armature; no CoM model, no stepping of its own (pushes go to the policy)."""
+    KP_TILT, KD_RATE, ANKLE_BIAS, KV_X = 2.75, 0.15, 0.15, 0.3
+    KP_HROLL, KV_Y = 1.0, 0.6
+    RAMP_IN_S, RAMP_OUT_S = 0.3, 0.1
+    # Entry on body speed alone: gating on the gait phase (feet down) or body rate
+    # (the in-place gait twists ~1.5 rad/s in yaw) only delayed it, settling in > 2 s.
+    VEL_IN = 0.1                    # m/s
+    RATE_OUT, TILT_OUT = 1.2, 0.3   # roll/pitch rate rad/s; pelvis tilt |g_xy| ~ rad
+    ANKLE_PITCH = [LEG_JOINTS.index(f"{s}_ankle_pitch_joint") for s in ("left", "right")]
+    HIP_ROLL = [LEG_JOINTS.index(f"{s}_hip_roll_joint") for s in ("left", "right")]
+
+    def __init__(self, dt=POLICY_DT):
+        self.dt, self.standing, self.blend, self.frozen = dt, True, 1.0, LEG_DEFAULT.copy()
+
+    def update(self, cmd, gravity, ang_vel, lin_vel):
+        """Pick the mode for this tick (body-frame IMU, heading-frame velocity). True when
+        the policy takes back over: the caller restarts its clock (a new gait cycle, as from
+        the 'stand' keyframe)."""
+        moving = any(abs(c) > 1e-3 for c in cmd)
+        if self.standing:
+            pushed = self.blend >= 1.0 and (
+                math.hypot(gravity[0], gravity[1]) > self.TILT_OUT
+                or math.hypot(ang_vel[0], ang_vel[1]) > self.RATE_OUT)
+            if moving or pushed:
+                self.standing = False
+                return True
+        elif not moving and math.hypot(lin_vel[0], lin_vel[1]) < self.VEL_IN:
+            self.standing, self.frozen = True, None
+        return False
+
+    def targets(self, policy_targets, gravity, ang_vel, lin_vel):
+        """Policy's leg targets -> the ones to send: ramped from the policy's (frozen at
+        the stand entry) to the stand, and back to the policy's live ones on a hand-back."""
+        policy_targets = np.asarray(policy_targets, dtype=float)
+        if self.standing and self.frozen is None:
+            self.frozen = policy_targets
+        step = self.dt / self.RAMP_IN_S if self.standing else -self.dt / self.RAMP_OUT_S
+        self.blend = min(1.0, max(0.0, round(self.blend + step, 9)))  # round: land on 0 / 1
+        if self.blend == 0.0:
+            return policy_targets
+        stand = LEG_DEFAULT.copy()
+        stand[self.ANKLE_PITCH] += (self.ANKLE_BIAS + self.KP_TILT * gravity[0]
+                                    + self.KD_RATE * ang_vel[1] + self.KV_X * lin_vel[0])
+        stand[self.HIP_ROLL] += self.KP_HROLL * gravity[1] + self.KV_Y * lin_vel[1]
+        base = self.frozen if self.standing else policy_targets
+        return (1.0 - self.blend) * base + self.blend * stand
+
+
+def heading_velocity(v_world_xy, yaw):
+    """/odom's twist linear is in the world frame: rotate it into the heading frame
+    (x forward, y left), the frame StandBalance's velocity damping acts in."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    return (c * v_world_xy[0] + s * v_world_xy[1], -s * v_world_xy[0] + c * v_world_xy[1])
 
 
 # The policy's trained command range (unitree_rl_gym: lin_vel_x/y, ang_vel_yaw in [-1, 1]).
@@ -113,6 +185,8 @@ def main():
 
     def on_odom(m):
         o, w = m.pose.pose.orientation, m.twist.twist.angular  # angular: body frame
+        v = m.twist.twist.linear                                  # linear: world frame
+        state["vel"] = (v.x, v.y)
         state["quat"] = np.array([o.w, o.x, o.y, o.z])
         state["xy"] = (m.pose.pose.position.x, m.pose.pose.position.y)
         state["yaw"] = math.atan2(2 * (o.w * o.z + o.x * o.y), 1 - 2 * (o.y * o.y + o.z * o.z))
@@ -124,12 +198,12 @@ def main():
     # policy fresh from there.
     reset = node.create_client(ResetWorld, RESET_SERVICE)
     phase = {"reset": None}
-    hold = PoseHold()
+    hold, stand = PoseHold(), None
 
     late = {"t": None}
 
     def tick():
-        nonlocal policy
+        nonlocal policy, stand
         # The real G1's controller has its own computer; here the host's load can delay a
         # tick, and the policy then acts on a stale step. Say so: falls follow late ticks.
         now = time.monotonic()
@@ -140,7 +214,7 @@ def main():
             # Until the policy runs, command the keyframe's pose: the forward controller
             # otherwise holds its startup command and jolts the robot right after the reset.
             pub.publish(Float64MultiArray(data=targets.tolist()))
-        if len(state) < 7 or not reset.service_is_ready():
+        if len(state) < 8 or not reset.service_is_ready():
             return  # sim not up yet
         if phase["reset"] is None:
             phase["reset"] = reset.call_async(ResetWorld.Request(keyframe="stand"))
@@ -150,9 +224,31 @@ def main():
         if not phase["reset"].result().success:
             raise SystemExit(f"reset_world failed: {phase['reset'].result().message}")
         if policy is None:
-            policy = WalkPolicy(policy_path)
+            policy, stand = WalkPolicy(policy_path), StandBalance()  # stands on the keyframe
             print("sim reset to 'stand'; policy walking", flush=True)
             return  # next tick reads post-reset state
+        # The console's FSM (lib/g1_mode.py over the loco service): only 500/801/802 walk.
+        posture = loco.posture()
+        if posture != "walk":
+            # lock: the stand pose, stiff, no balance. damp/zero: each leg's target is where
+            # it is, so only the joints' damping acts and the robot sags, as the real G1 does.
+            # ponytail: zero = damp here (position actuators cannot drop their KD); arms keep
+            # their pose. Lying down in damp is expected: no fall reset.
+            targets[leg_idx] = LEG_DEFAULT if posture == "lock" else state["q"]
+            pub.publish(Float64MultiArray(data=targets.tolist()))
+            if phase.get("posture") != posture:
+                print(f"[policy] fsm {loco.fsm_id}: {posture}, policy paused", flush=True)
+            phase["posture"] = posture
+            return
+        if phase.get("posture") not in (None, "walk"):
+            # back to walking from damp/zero/lock: stand up as the real G1's FSM 500 does
+            # (here: the reset to 'stand' and a fresh policy)
+            print(f"[policy] fsm {loco.fsm_id}: walk again; resetting to 'stand'", flush=True)
+            phase["posture"] = "walk"
+            policy, phase["reset"], hold.held = None, None, None
+            targets[leg_idx] = LEG_DEFAULT
+            return
+        phase["posture"] = "walk"
         if policy.ticks >= READY_AFTER_TICKS and not upright(state["z"], state["quat"]):
             # Down. The real G1 damps and an operator lifts it; here: say when, where and
             # under which command, then reset to 'stand' and start the policy fresh
@@ -163,9 +259,13 @@ def main():
             policy, phase["reset"], hold.held = None, None, None
             targets[leg_idx] = LEG_DEFAULT   # not the fallen policy's last output
             return
-        targets[leg_idx] = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
-                                       saturate(hold.command(loco.velocity(), *state["xy"],
-                                                             state["yaw"])))
+        cmd, g = loco.velocity(), gravity_in_body(state["quat"])
+        vel = heading_velocity(state["vel"], state["yaw"])
+        if stand.update(cmd, g, state["ang"], vel):
+            policy.restart_gait()
+        legs = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
+                           saturate(hold.command(cmd, *state["xy"], state["yaw"])))
+        targets[leg_idx] = stand.targets(legs, g, state["ang"], vel)
         pub.publish(Float64MultiArray(data=targets.tolist()))
         if policy.ticks == READY_AFTER_TICKS:
             if not upright(state["z"], state["quat"]):

@@ -12,9 +12,12 @@ ARG MUJOCO_VERSION=3.12.0
 ARG UNITREE_SDK_SHA=4eadcf6ba0cc822501ff2f1766be637c0fb7f229
 
 FROM ros:humble AS base
-# archive/security.ubuntu.com return "Hash Sum mismatch" from this lab's network.
-# Even the mirror flakes (by-hash index mismatches): no by-hash, and retry the update.
-RUN sed -i 's#http://archive.ubuntu.com#http://il.archive.ubuntu.com#; s#http://security.ubuntu.com#http://il.archive.ubuntu.com#' /etc/apt/sources.list \
+# archive/security.ubuntu.com return "Hash Sum mismatch" from this lab's network, so the
+# default is the Israeli mirror; on another pc pass --build-arg UBUNTU_MIRROR=<your
+# mirror> (e.g. http://archive.ubuntu.com). Even a mirror flakes mid-sync (index hash
+# mismatches): no by-hash, and retry the update.
+ARG UBUNTU_MIRROR=http://il.archive.ubuntu.com
+RUN sed -i "s#http://archive.ubuntu.com#${UBUNTU_MIRROR}#; s#http://security.ubuntu.com#${UBUNTU_MIRROR}#" /etc/apt/sources.list \
     && echo 'Acquire::By-Hash "no"; Acquire::Retries "5";' > /etc/apt/apt.conf.d/80sim-net \
     && printf '#!/bin/sh\nfor i in 1 2 3 4 5; do apt-get update && exit 0; sleep 10; done; exit 1\n' > /usr/local/bin/apt-update \
     && chmod +x /usr/local/bin/apt-update

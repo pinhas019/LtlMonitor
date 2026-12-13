@@ -59,6 +59,11 @@ def build(src, cfg):
         if j.name in gains:
             j.armature, j.frictionloss = LEG_ARMATURE, LEG_FRICTIONLOSS
             j.damping = [LEG_DAMPING, 0.0, 0.0]
+        elif j.type == mujoco.mjtJoint.mjJNT_HINGE:
+            # Rotor inertia on the waist/arms too: without it the 200/5 PD on the ~5e-5
+            # kg m^2 wrists is unstable under Euler, they buzz at ~85 rad/s RMS and shake
+            # the whole robot (0.45 rad/s yaw-rate RMS on a held stand; 0 with it).
+            j.armature = LEG_ARMATURE
     for a in spec.actuators:
         kp, kd = gains.get(a.target, (UPPER_KP, UPPER_KD))
         a.set_to_position(kp=kp, kv=kd)
