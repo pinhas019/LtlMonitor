@@ -21,7 +21,7 @@ flowchart TB
     LS["«component» loco_server.py"]
     WD["«component» agx_watchdog.py"]
     T265["«sim» t265_odom.py<br/>bridge row"]
-    MID["«sim» mid360.py<br/>lidar row"]
+    MID["«sim» mid360.py<br/>lidar row (driver of the<br/>MuJoCo lidar plugin)"]
   end
   subgraph SIMC["«container» sim + policy"]
     MJ["«sim» MuJoCo<br/>mujoco_ros2_control"]
@@ -47,5 +47,6 @@ flowchart TB
   LS -->|"Unitree DDS loco<br/>domain 0, lo"| POL
   HB -->|"/agx/heartbeat"| WD
   POL -->|"joint targets"| MJ
-  MJ -->|"/odom, /joint_states"| POL & T265 & MID
+  MJ -->|"/odom, /joint_states"| POL & T265
+  MJ -->|"/sim/livox/points (lidar plugin), /odom"| MID
 ```

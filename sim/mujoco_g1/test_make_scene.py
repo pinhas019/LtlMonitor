@@ -28,3 +28,26 @@ def test_every_hinge_has_rotor_armature():
     m = mujoco.MjModel.from_xml_path("/opt/g1/maze.xml")
     hinges = [j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE]
     assert hinges and all(m.dof_armature[m.jnt_dofadr[j]] >= 0.01 for j in hinges)
+
+
+def test_the_mid360_site_is_the_pcs_mount_and_the_sim_loads_the_plugin():
+    """The lidar plugin's frame = the pc's lidar_* mount: robot = R(180, 2.3, 0) . sensor."""
+    import os
+    import mujoco
+    import numpy as np
+    import pytest
+    if not os.path.exists("/opt/g1/maze.xml"):
+        pytest.skip("the scene is built into the image")
+    m = mujoco.MjModel.from_xml_path("/opt/g1/maze.xml")
+    s = m.site("mid360")
+    assert m.body(m.site_bodyid[s.id]).name == "torso_link"
+    assert np.allclose(m.site_pos[s.id], (0.0003, 0.0, 0.416))
+    r = np.zeros(9)
+    mujoco.mju_quat2Mat(r, m.site_quat[s.id])
+    c, sn = math.cos(math.radians(2.3)), math.sin(math.radians(2.3))
+    want = np.array([[c, 0, sn], [0, 1, 0], [-sn, 0, c]]) @ np.diag([1.0, -1.0, -1.0])  # Ry(2.3) Rx(180)
+    assert np.allclose(r.reshape(3, 3), want, atol=1e-9)
+    sim = open("/opt/g1/maze_sim.xml").read()
+    assert '<include file="maze.xml"/>' in sim and 'plugin="mujoco.plugin.lidar"' in sim
+    assert 'key="geom_group" value="0 1 2 4 5"' in sim                    # never the robot
+    assert "/opt/g1/maze_sim.xml" in open("/opt/g1/maze.urdf").read()

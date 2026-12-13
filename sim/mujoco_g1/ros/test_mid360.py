@@ -1,35 +1,23 @@
-"""The sim MID-360 against the maze: floor and a wall where they are, in the pc's frame."""
+"""The sim MID-360 driver (ros/mid360.py): what it makes of the plugin's raw rays."""
 import os
 import sys
 
 import numpy as np
-import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-mujoco = pytest.importorskip("mujoco")
 import mid360 as L  # noqa: E402
 
-XML = "/opt/g1/maze.xml"
+
+def test_no_returns_dropped_range_noise_along_the_ray_and_intensity():
+    raw = np.array([[2.0, 0.0, 0.0], [np.nan] * 3, [0.0, 3.0, 4.0], [0.0, 0.0, 0.0]])
+    out = L.driver_points(raw, np.random.default_rng(0), noise=0.05)
+    assert out.shape == (2, 4) and out.dtype == np.float32
+    assert np.all(out[:, 3] == L.INTENSITY)
+    unit = out[:, :3] / np.linalg.norm(out[:, :3], axis=1)[:, None]
+    assert np.allclose(unit, [[1, 0, 0], [0, 0.6, 0.8]], atol=1e-6)        # direction kept
+    assert np.all(np.abs(np.linalg.norm(out[:, :3], axis=1) - [2.0, 5.0]) < 0.3)
 
 
-@pytest.mark.skipif(not os.path.exists(XML), reason="the maze is built into the image")
-def test_hits_land_on_the_floor_and_the_south_wall_in_the_pc_convention():
-    m = mujoco.MjModel.from_xml_path(XML)
-    d = mujoco.MjData(m)
-    mujoco.mj_resetDataKeyframe(m, d, m.key("stand").id)
-    lidar = L.Mid360(m, points=20000, noise=0.0, seed=1)
-    xyz = lidar.scan(d.qpos.copy())
-    origin, r_ws = lidar.pose(d.qpos.copy())
-    world = xyz @ r_ws.T + origin
-    assert world[:, 2].min() > -1e-3                                  # nothing below the floor
-    floor = world[np.abs(world[:, 2]) < 1e-3]
-    assert len(floor) > 2000
-    south = world[(np.abs(world[:, 0]) < 0.5) & (world[:, 1] < -0.5) & (world[:, 2] > 0.1) & (world[:, 2] < 0.9)]
-    assert len(south) > 20 and np.allclose(south[:, 1], -0.95, atol=1e-3)   # the wall face
-    # the pc reads robot = R(180, 2.3, 0) . sensor (its lidar_* defaults): upside-down, so
-    # the sensor's +52 deg reaches the floor: most hits below the horizon, floor ~ -height
-    robot = xyz @ L.rotation(*L.MOUNT_RPY_DEG).T
-    assert (robot[:, 2] < 0).mean() > 0.7
-    fz = robot[np.abs(world[:, 2]) < 1e-3][:, 2]
-    assert abs(np.median(fz) + origin[2]) < 0.1, (np.median(fz), origin[2])
-    assert 1.0 < origin[2] < 1.4                                     # head height
+def test_no_scans_without_fresh_odometry():
+    assert not L.fresh(10.0, None)
+    assert L.fresh(10.0, 9.9) and not L.fresh(10.0, 9.7)

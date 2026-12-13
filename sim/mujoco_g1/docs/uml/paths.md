@@ -44,8 +44,9 @@ sequenceDiagram
     CAM->>DA: /camera/camera/color/image_raw
     DA->>PM: /depth_anything/points
   else app input: livox lidar
-    MJ-->>MID: /odom, /joint_states
-    MID->>MID: mj_multiRay over the sim's scene
+    MJ->>MJ: mujoco.plugin.lidar ray-casts the scene (mid360 site)
+    MJ-->>MID: /sim/livox/points (raw rays), /odom (freshness)
+    MID->>MID: drop no-returns, add noise and intensity
     MID->>LI: /livox/lidar (upside-down sensor frame)
     LI->>PM: /depth_anything/points
   end

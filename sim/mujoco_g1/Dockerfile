@@ -10,6 +10,8 @@ ARG POLICY_SHA256=cf668f75b90d1abf73d2b87612a6e76bccc61ff7e083b63582d3f6aaa3c175
 ARG MUJOCO_VERSION=3.12.0
 # unitree_sdk2py 1.0.1 is not on PyPI; this is the commit the dev PC runs.
 ARG UNITREE_SDK_SHA=4eadcf6ba0cc822501ff2f1766be637c0fb7f229
+# ros-controls/mujoco_ros2_control tag 0.1.5: its mujoco_extensions/mujoco_3d_lidar
+ARG MRC_LIDAR_SHA=aadddefd388bf14870a4f50ea07b04d73094b39f
 
 FROM ros:humble AS base
 # archive/security.ubuntu.com return "Hash Sum mismatch" from this lab's network, so the
@@ -47,6 +49,21 @@ RUN cd /opt/g1 && python3 /build/make_scene.py g1.xml /build/scene.yaml /opt/g1/
          python3 /build/make_scene.py g1.xml $f /opt/g1/$n.xml /opt/g1/$n.urdf \
          && echo "$n: /opt/g1/$n.urdf" >> /opt/g1/maps.yaml; done
 
+# The MID-360 as a MuJoCo engine plugin (mujoco.plugin.lidar): upstream's mujoco_3d_lidar,
+# not in apt. 0.1.5 = the installed republisher's ray order + geom_group + own-body exclusion.
+FROM base AS lidarext
+ARG MRC_LIDAR_SHA
+RUN apt-update && apt-get install -y --no-install-recommends \
+      ros-humble-mujoco-vendor ros-humble-ament-cmake build-essential cmake git \
+    && rm -rf /var/lib/apt/lists/*
+RUN git init -q /src && cd /src \
+    && git fetch -q --depth 1 https://github.com/ros-controls/mujoco_ros2_control ${MRC_LIDAR_SHA} \
+    && git checkout -q FETCH_HEAD \
+    && . /opt/ros/humble/setup.sh \
+    && cmake -S mujoco_extensions/mujoco_3d_lidar -B /build -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build /build -j4 \
+    && cp "$(find /build -name libmujoco_3d_lidar.so | head -1)" /libmujoco_3d_lidar.so
+
 FROM base AS sim
 RUN apt-update && apt-get install -y --no-install-recommends \
       ros-humble-mujoco-ros2-control ros-humble-mujoco-ros2-control-plugins \
@@ -54,6 +71,9 @@ RUN apt-update && apt-get install -y --no-install-recommends \
       libegl-mesa0 libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=assets /opt/g1 /opt/g1
+# 0.1.4's ros2_control_node loads engine plugins from <its own dir>/mujoco_plugin (or an
+# ament 'mujoco_plugins' index); no MUJOCO_PLUGIN_PATH, not the vendored MuJoCo's dir
+COPY --from=lidarext /libmujoco_3d_lidar.so /opt/ros/humble/lib/mujoco_ros2_control/mujoco_plugin/
 COPY ros /app/ros
 # Headless: the camera plugin renders through EGL: Mesa (CPU), or the NVIDIA driver
 # under docker-compose.gpu.yml.
