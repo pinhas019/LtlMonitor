@@ -1,0 +1,192 @@
+# The MuJoCo G1 sim: system documentation
+
+A Unitree G1 in MuJoCo, operated by awesome-humanoid's **real pc console and nav app on
+the real live code**, entirely in docker. The aim is the smallest sim2real gap: the
+release's own code runs unchanged, and only the hardware is simulated.
+
+Diagrams (Mermaid, UML): [components](uml/components.md) ·
+[deployment](uml/deployment.md) · [START ALL](uml/start_all.md) ·
+[command and sensing paths](uml/paths.md).
+
+## 1. Run it on any pc
+
+You need:
+- Linux with X11, docker and docker compose v2.
+- For the GPU overlay: an NVIDIA GPU, its driver, and the NVIDIA container toolkit.
+  Without it, drop `-f docker-compose.gpu.yml`; Depth Anything then runs on the CPU at
+  about 1.3 s per frame, too slow for AUTO.
+- A GitHub token with read access to the CBG-HUMANOID repos. Only the setup step uses it.
+- About 15 GB of disk for the images, plus 300 MB for `var/live`.
+
+```bash
+git clone <skillMonitor> && cd skillMonitor/sim/mujoco_g1
+C="-f docker-compose.yml -f docker-compose.console.yml -f docker-compose.gpu.yml -f docker-compose.maze.yml -f docker-compose.view.yml"
+docker compose $C build                                   # ~20 min the first time
+GH_TOKEN=<token> docker compose $C run --rm live          # once, and to update
+xhost +SI:localuser:$(id -un)                             # if X refuses the containers
+docker compose $C up -d sim policy g1 console panel       # the console runs START ALL itself
+docker compose $C down                                    # stop (not the windows' close buttons)
+```
+
+The `live` setup step does four things:
+1. Clones awesome-humanoid robot, pc, config and interfaces into `var/live/` at the
+   commits of the verified live set (config `versions.yaml` on `dev`; `LIVE_REF=<ref>`
+   picks another ref).
+2. Downloads the Depth Anything V2 metric weights and checks their sha256.
+3. Builds `trav_interfaces` into the pc release, as the deploy's build-artifacts stage does.
+4. Creates `var/g1console/`.
+
+`var/` is gitignored, and every file in it is owned by you.
+
+Environment knobs:
+
+| variable | default | what it does |
+|---|---|---|
+| `SIM_UID` / `SIM_GID` | 1000 | the user the containers run as; set them to `id -u` / `id -g` if you are not 1000 |
+| `DISPLAY` | `:1` | your X display (`echo $DISPLAY`) |
+| `XAUTHORITY` | `/run/user/1000/gdm/Xauthority` | your X cookie file |
+| `ROS_DOMAIN_ID` | 42 | the sim's ROS 2 domain (localhost only) |
+| `AWESOME_HUMANOID` | `./var/live` | mount another awesome-humanoid checkout instead |
+| `GH_TOKEN`, `LIVE_REF` | — / `dev` | used by setup only |
+
+Restart: `docker compose $C up -d --force-recreate sim policy g1 console panel`. Every
+service joins the sim's IPC namespace, so recreating the sim alone leaves the others
+seeing topics with no data.
+
+## 2. What runs, and what is real
+
+| part | where | real (release code, unchanged) | simulated / swapped |
+|---|---|---|---|
+| physics | `sim` | — | MuJoCo via mujoco_ros2_control (500 Hz), Unitree's G1 MJCF, the maze (`maze.yaml`) |
+| locomotion | `policy` | — | Unitree's `motion.pt` RL policy at 50 Hz, standing in for the G1 firmware; it serves the Unitree DDS `loco` API (domain 0, `lo` only) |
+| robot agent | `g1` | `robot/agent/` (TLS WSS 127.0.0.1:8904, token, cert pin, routes, Supervisor) | `sim` mode: no `g1_trav.sh` lifecycle, cameras or linkd; RF writes, clock set, hands and camera restart answer 409 |
+| loco row | `g1` | `src/loco_server.py` (UDP 8899) → Unitree `LocoClient` | — |
+| watchdog row | `g1` | `src/agx_watchdog.py` | — |
+| bridge row | `g1` | — | `ros/t265_odom.py`: `/t265/odom/sample` with a 1 % scale error, yaw random walk and noise |
+| lidar row | `g1` | — | `ros/mid360.py`: `/livox/lidar`, mounted as on the G1 (§4) |
+| console | `console` | `g1_console.py`, START ALL, every row command | `pcshim/`: `sudo` and `docker` stand-ins (§3) |
+| app row | `console` | `maps/metric_map_app.py` → gridmap (Depth Anything V2, CUDA) + path_manager (A*) | — |
+| control / movement / heartbeat / orchestrator rows | `console` | the release's scripts | — |
+| head camera | `sim` | — | MuJoCo CameraPlugin, 640×480 RGB at the D435i's hand-eye calibration (pelvis, pitch 47.54°) |
+| config | `g1`, `console` | config 1.0.48 | `local.yaml` on both sides (§5) |
+
+Expected failures, the same as on a real pc or G1 that lacks the hardware:
+- `pick_planner`: rc 3, because there is no `trav:curobo` image.
+- head: there is no servo; the user's G1 has a fixed D435i.
+- `arm`, `utlidar`, `slam`, `rf_pub`: not in the sim.
+
+## 3. The docker stand-in (`pcshim/`)
+
+Each console row runs `sudo docker run|exec … trav:<image> bash -lc '<payload>'`. In the
+console image, `sudo` strips its flags and execs, and `docker` is `pcshim/docker_sim.py`:
+
+- `run -d` starts the payload in a new session and records its state in
+  `/tmp/docker-sim/<name>.json`.
+- Foreground `run` execs the payload.
+- `exec` joins a recorded container's environment and working directory.
+- `rm`, `stop`, `inspect` and `ps` act on those records. `image inspect` knows
+  `trav:agx`, `trav:latest`, `trav:vtk-tk` and `trav:pick`.
+- `compose` (only the head uses it) fails: there is no head servo.
+
+Its guards:
+- Only `--network host` is accepted.
+- Any non-127.x IPv4 address in a payload is refused.
+- The real robot's `RMW_IMPLEMENTATION` and `CYCLONEDDS_URI` are dropped, so the rows
+  join the sim's ROS graph.
+
+## 4. Sensors
+
+| sensor | topic | model | from |
+|---|---|---|---|
+| head RGB (D435i) | `/camera/camera/color/image_raw` | MuJoCo render, 640×480, fovy 55° | `make_scene.py` `CAMERA` |
+| depth | `/depth_anything/*` | the release's Depth Anything V2 (metric, ViT-S) on the RGB, as on the robot | app row |
+| odometry (T265) | `/t265/odom/sample` | the sim's pelvis pose with scale error, yaw drift and noise | agent `bridge` row |
+| MID-360 | `/livox/lidar` | 20 000 rays per scan at 10 Hz (200k pts/s), FOV 360° × −7…+52°, 0.1–40 m, 2 cm noise, a random pattern each scan (non-repetitive) | agent `lidar` row |
+
+**MID-360 mount.**
+- Unitree's URDF puts `mid360_joint` on `torso_link` at (0.0003, 0, 0.416), and the
+  sensor hangs upside-down, tipped 2.3°.
+- In the pc's convention that is `lidar_roll_deg` 180 and `lidar_pitch_deg` 2.3, the
+  release defaults. So the release reads the sim cloud with no sim overlay.
+- Checked with the release's own `lidar_cloud.to_robot`: the floor sits at −1.235 m
+  (sensor at 1.253 m), and the south wall at y −0.949 m (its face is at −0.95).
+
+**How it is computed.** The installed mujoco_ros2_control has a 3D-lidar bridge but no
+MuJoCo engine lidar for it to read. So `mid360.py` ray-casts the scene the sim loaded:
+- The scene comes from the sim's latched `/sim/mujoco_model`.
+- The pose comes from `/odom` and `/joint_states`.
+- It uses `mj_multiRay` and leaves out the robot's geoms.
+
+**Lidar planning.**
+1. In the console, start the `lidar` row (START ALL leaves it off, as on the real pc).
+2. In the app's Setup tab, pick the input "livox lidar".
+3. The release's `src/lidar/lidar_input.py` then replaces the camera feed, and the A*
+   planner plans on the lidar cloud.
+
+Measured: `/livox/lidar` at 10.0 Hz, `lidar_input` 19 ms per scan, and
+`/depth_anything/points` at 9.5 Hz. The camera ↔ lidar failover (`skills.enabled`) stays
+off, as in the release.
+
+## 5. Config and safety
+
+`g1agent/seed_local.py` writes, once, what `tools/install.sh` writes on the robot and the pc:
+
+**Robot side, `var/g1console/robot/`:**
+- `local.yaml` holds the agent token and the ROS and SDK paths of this image.
+- `tls/` holds a throwaway self-signed cert.
+
+**Pc side, `var/g1console/pc/`:**
+- `local.yaml` holds the same token and the cert's sha256 pin.
+- The release's pc files are copied with their `@{key}` paths expanded.
+- `path_manager.yaml` = the release's + `nav/console_overlay.yaml` (A*, legacy recovery;
+  user 2026-12-13: fixed head D435i, no head servo, always A*).
+
+Seeded files are never overwritten (the host's tuning wins); delete one to re-seed.
+
+**Nothing can reach the lab:**
+- Every host link, the `linkswitch` hosts and subnet, the lidar, the hands and the RF
+  target are set to 127.0.0.1 on both sides. The list was audited by walking both merged
+  configs for any IPv4 outside 127/8, and `test_g1agent.py` asserts it.
+- The sim agent refuses to start if a G1 link is not loopback.
+- Unitree DDS serves on `lo` only.
+- ROS 2 is `ROS_LOCALHOST_ONLY=1` on domain 42.
+- The shim refuses non-loopback addresses.
+
+## 6. Behaviour and known limits
+
+**Shaking.** Unitree's `motion.pt` never stops stepping. At zero command the body rocks
+±8° in roll and twists at about 1.4 rad/s RMS in yaw. Measured offline over 20 s:
+
+| setup | roll | yaw rate RMS | drift |
+|---|---|---|---|
+| policy alone | ±8° | 1.37 rad/s | 86 cm |
+| policy + PoseHold | ±8° | 1.38 rad/s | 21 cm |
+
+PoseHold feeds back toward the pose where the robot stopped. It cuts the drift but is
+not the cause of the shaking. The real G1 stands still. Fix: M7, a controller that
+stands still at zero command.
+
+**Falls.** After "ready" the policy checks every tick that the robot is upright. On a
+fall:
+1. It logs `[policy] FELL after N s: xy, z, cmd, held`.
+2. It restores the keyframe legs, resets to `stand` and restarts the policy.
+3. It re-snaps the navigator's origin (`/path_manager/reset_odom_origin`).
+
+It is the sim's version of an operator lifting the robot. Tested by sidestepping into a
+wall at 1 m/s. One idle fall in the console stack (2026-12-13, ~12:30–12:39) happened
+before this logging existed, so its cause is not known. Compare the next `FELL` time
+with the console's row starts (GPU load when START ALL loads Depth Anything).
+
+**Command saturation.** The policy was trained on ±1 m/s and ±1 rad/s. Commands are
+saturated there, as the firmware saturates. The console stick sends up to 3 m/s
+(medium) and 9 m/s (max).
+
+**Not exercised through the sim agent:**
+- FSM, speed and E-STOP. `lib/g1_mode.py` reads loco APIs 7002/7003, which the sim's
+  `LocoState` does not serve (it serves 7001/7101/7105).
+- E-STOP needs sudo and docker in the `g1` container, which it does not have.
+
+**The lidar sees only the static scene.** Moving objects and the robot's own arms are
+not in its rays; the release drops a 0.3 m radius around the robot anyway.
+
+**Image realism (M5).** No textures, noise, blur or exposure on the camera image.

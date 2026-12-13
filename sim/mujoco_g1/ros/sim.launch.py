@@ -14,6 +14,7 @@
                              before re-snaps its origin instead of steering to stale goals.
 """
 import os
+import re
 
 from launch import LaunchDescription
 from launch.actions import ExecuteProcess, Shutdown, TimerAction
@@ -46,4 +47,10 @@ def generate_launch_description():
     # SIM_T265=0 (console mode): the G1 agent's `bridge` row runs it, as on the robot
     t265 = ([ExecuteProcess(output="both", cmd=["python3", "-u", os.path.join(HERE, "t265_odom.py")])]
             if os.environ.get("SIM_T265", "1") != "0" else [])
-    return LaunchDescription([sim, *spawners, renav, *t265])
+    # The MJCF this sim runs (the URDF's mujoco_model), latched: sensors that ray-cast the
+    # scene themselves (mid360.py, run by the G1 agent's lidar row) load the same one.
+    model = re.search(r'<param name="mujoco_model">([^<]+)<', description["robot_description"]).group(1)
+    scene = ExecuteProcess(output="log", cmd=[
+        "ros2", "topic", "pub", "--qos-durability", "transient_local", "--qos-reliability",
+        "reliable", "-r", "0.2", "/sim/mujoco_model", "std_msgs/msg/String", f"{{data: '{model}'}}"])
+    return LaunchDescription([sim, *spawners, renav, *t265, scene])

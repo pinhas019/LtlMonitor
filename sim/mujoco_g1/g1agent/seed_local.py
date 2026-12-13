@@ -44,17 +44,28 @@ def expand_refs(text, get):
     return re.sub(r"@\{([\w.]+)\}", lambda m: str(get(m.group(1))), text)
 
 
+# Every other address of the release's config (audited 2026-12-13 against config 1.0.48:
+# a walk of both merged configs for IPv4 outside 127/8). System keys go on both sides
+# (the pushed config's digest must match); robot.* only on the robot's.
+LOOPBACK_SYSTEM = {
+    "linkswitch": {"subnet": "127.0.0.0", "hosts": {"thor": "127.0.0.1", "g1": "127.0.0.1"}},
+    "sensor_hotplug": {"roles": {"lidar": {"addr": "127.0.0.1"}}},
+}
+LOOPBACK_ROBOT = {"hands": {"addresses": {"left": "127.0.0.1", "right": "127.0.0.1"}},
+                  "rf": {"traffic_target": "127.0.0.1"}}
+
+
 def robot_yaml(cfg, token):
     hosts = loopback_hosts(cfg)
-    return {"hosts": hosts,
-            "robot": {"agent": {"token": token},
+    return {"hosts": hosts, **LOOPBACK_SYSTEM,
+            "robot": {**LOOPBACK_ROBOT, "agent": {"token": token},
                       "services": {"unitree_ros2_setup": "/opt/ros/humble/setup.bash",
                                    "unitree_ros2_install": "/opt/ros/humble/setup.bash",
                                    "sdk_python": "python3"}}}
 
 
 def pc_yaml(cfg, token, pin):
-    return {"active": {"robot": "cable"}, "hosts": loopback_hosts(cfg),
+    return {"active": {"robot": "cable"}, "hosts": loopback_hosts(cfg), **LOOPBACK_SYSTEM,
             "pc": {"agent": {"token": token, "cert_sha256": pin}}}
 
 
