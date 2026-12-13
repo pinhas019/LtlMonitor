@@ -53,7 +53,8 @@ services:
     <<: *ros
     build: {context: ., target: depth}
     image: skill-monitor/g1-depth:${TAG:-dev}
-    # Depth Anything on CPU (no GPU in docker here): its own cores, so the policy keeps its.
+    # Depth Anything on CPU by default (docker-compose.gpu.yml: CUDA): its own cores, so the
+    # policy keeps its.
     cpuset: "${DEPTH_CPUS:-8-11}"
     environment:
       <<: *env
