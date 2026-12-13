@@ -128,7 +128,7 @@ Its guards:
 | head RGB (D435i) | `/camera/camera/color/image_raw` | MuJoCo render, 640×480, fovy 55° | `make_scene.py` `CAMERA` |
 | depth | `/depth_anything/*` | the release's Depth Anything V2 (metric, ViT-S) on the RGB, as on the robot | app row |
 | odometry (T265) | `/t265/odom/sample` | the sim's pelvis pose with scale error, yaw drift and noise | agent `bridge` row |
-| MID-360 | `/livox/lidar` | 20 000 rays per scan at 10 Hz (200k pts/s), FOV 360° × −7…+52°, 0.1–40 m, 2 cm noise, a random pattern each scan (non-repetitive) | agent `lidar` row |
+| MID-360 | `/livox/lidar` | MuJoCo engine plugin: 360 × 56 = 20 160 rays per scan at 10 Hz, FOV 360° × −7…+52°, 0.1–40 m, a regular grid (the real one is a non-repetitive rosette); the row adds 2 cm range noise and intensity | sim (plugin) + agent `lidar` row (driver) |
 
 **MID-360 mount.**
 - Unitree's URDF puts `mid360_joint` on `torso_link` at (0.0003, 0, 0.416), and the
@@ -138,11 +138,28 @@ Its guards:
 - Checked with the release's own `lidar_cloud.to_robot`: the floor sits at −1.235 m
   (sensor at 1.253 m), and the south wall at y −0.949 m (its face is at −0.95).
 
-**How it is computed.** The installed mujoco_ros2_control has a 3D-lidar bridge but no
-MuJoCo engine lidar for it to read. So `mid360.py` ray-casts the scene the sim loaded:
-- The scene comes from the sim's latched `/sim/mujoco_model`.
-- The pose comes from `/odom` and `/joint_states`.
-- It uses `mj_multiRay` and leaves out the robot's geoms.
+**How it is computed: a MuJoCo plugin.**
+- The sim loads `<map>_sim.xml`: the map plus upstream's `mujoco_3d_lidar` engine plugin
+  (`mujoco.plugin.lidar`, ros-controls/mujoco_ros2_control tag 0.1.5, not in apt). The
+  Dockerfile's `lidarext` stage builds it against the vendored MuJoCo 3.12 and installs it in
+  `lib/mujoco_ros2_control/mujoco_plugin/`, the only directory the 0.1.4 node scans.
+- The plugin sits on a `mid360` site at the mount above (`make_scene.py` `MID360`). It
+  ray-casts inside the physics, off the physics thread (`async`), against every geom group
+  except the robot's. The bridge's stock `Mujoco3dLidarPlugin` publishes the raw rays on
+  `/sim/livox/points` (`livox_frame`, x y z, NaN = no return).
+- The plain `<map>.xml` stays plugin-free: Python's mujoco cannot load a model that names
+  an unregistered plugin.
+- `ros/mid360.py` (the console's `lidar` row) is the driver on top. It drops no-returns, adds
+  2 cm range noise along each ray and an intensity field, and publishes `/livox/lidar`. It
+  sends nothing while `/odom` is more than 0.2 s old, i.e. while the sim restarts.
+- Checked against the earlier Python ray caster at the same pose: plugin points lie a
+  median 1.6 cm from its points (the tail is sparse far floor, grid vs random rays).
+- The walls are 1.0 m (maze) and 1.2 m (rooms) and the sensor sits at 1.24 m: it sees the
+  floor beyond them, as a real one would.
+
+**DDS: camera frames over shared memory.** The sim runs Fast DDS with an 8 MB shared-memory
+segment (`ros/fastdds.xml`). With the default 512 KB, a 921 KB camera frame went over UDP,
+and the pc's busy best-effort Depth Anything node received 5 frames in 2 minutes.
 
 **Lidar planning.**
 1. In the console, start the `lidar` row (START ALL leaves it off, as on the real pc).

@@ -35,7 +35,8 @@ sim: mujoco_ros2_control (headless) + CameraPlugin (EGL) + ExternalWrenchPlugin
 | `pcshim/` | `sudo` and `docker` stand-ins in the pc image: a row's `sudo docker run/exec` runs its payload in the console container |
 | `maps/`, `ros/sim_loop.sh`, `ros/map_selector.py` | extra maps; the sim's map switch (restarts only the sim process) |
 | `fetch_live.sh` | the verified live set into `var/live`, DA weights, `trav_interfaces` build, `var/g1console/` |
-| `ros/mid360.py` | the G1's MID-360 (`/livox/lidar`), ray-cast in the sim's scene; the agent's `lidar` row |
+| `ros/mid360.py` | the MID-360 driver (the agent's `lidar` row): the MuJoCo lidar plugin's `/sim/livox/points` -> `/livox/lidar`, with noise and intensity |
+| `ros/fastdds.xml` | the sim's Fast DDS profile: 8 MB shared-memory segments, so camera frames skip UDP |
 | `test_*.py` | mocked unit tests, run at policy-image build |
 
 ## Run
@@ -70,7 +71,7 @@ is real, what is swapped:
 | robot agent | the robot release's `agent/` (TLS WSS 127.0.0.1:8904, token, pin, all routes) in a `sim` mode: no `g1_trav.sh` lifecycle, no cameras/linkd, RF writes, clock set, hands and camera restart answer 409 |
 | loco | the live `loco_server.py` (UDP 8899) -> Unitree `LocoClient` -> the sim's `loco` service, DDS domain 0 on `lo` |
 | bridge | the sim's T265 model (`ros/t265_odom.py`): `/t265/odom/sample` with scale error and yaw drift |
-| lidar | the sim's MID-360 (`ros/mid360.py`), `/livox/lidar` as the real driver; app Setup -> "livox lidar" plans on it |
+| lidar | the sim's MID-360 (MuJoCo lidar plugin + `ros/mid360.py`), `/livox/lidar` as the real driver; app Setup -> "livox lidar" plans on it |
 | watchdog | the live `agx_watchdog.py`, armed by the heartbeat row |
 | config | `var/g1console/{robot,pc}/local.yaml` (`seed_local.py`): every host link 127.0.0.1, a sim-only cert, pin and token; pc copies with `@{key}` paths expanded; `path_manager.yaml` = the release's + `nav/console_overlay.yaml` (A*, legacy recovery) |
 | expected failures | `pick_planner` rc 3 (no `trav:curobo`), the head (no servo on this G1), `arm`/`utlidar`/`slam`/`rf_pub` (not in the sim) |
@@ -401,7 +402,7 @@ Results on the dev PC (2026-12-09):
   reset to `stand` (docs/system.md §6). Checked offline: the
   live `g1_mode.py` against `LocoState` on domain 0, `lo`, in a `--network none` container.
 - **Not simulated.** The Livox IMU, the vendor `/utlidar` stream, FAST-LIO, `rt/lowstate`,
-  hands. (The MID-360 cloud is: `ros/mid360.py`.)
+  hands. (The MID-360 cloud is: the MuJoCo lidar plugin + `ros/mid360.py`.)
 
 ## Next
 

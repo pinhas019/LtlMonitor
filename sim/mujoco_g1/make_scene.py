@@ -19,6 +19,8 @@ Edits, all on Unitree's file via MjSpec, nothing hand-copied:
 import math
 import sys
 
+import os
+import numpy as np
 import mujoco
 import yaml
 
@@ -34,6 +36,12 @@ ROBOT_GEOM_GROUP = 3                     # mjv_defaultOption draws 0-2 only
 # cameras.g1_head.mount, 2026-11-16, residual 2.4 mm): camera optical frame in the pelvis
 # frame at zero waist (the waist is locked here), rpy as the pc's cameras.fixed_mount
 # builds it: Rz(yaw) Ry(pitch) Rx(roll), pitch positive = nose down.
+# Livox MID-360 on torso_link (the pc's lidar_* defaults): 360 deg x -7..52 deg, 10 Hz,
+# 200k pts/s -> 360 x 56 = 20160 rays per scan. ponytail: a regular grid, not the
+# MID-360's non-repetitive rosette; the relay (ros/mid360.py) adds noise and intensity.
+MID360 = dict(body="torso_link", pos=(0.0003, 0.0, 0.416), rpy_deg=(180.0, 2.3, 0.0),
+              azimuth_steps=360, elevation_steps=56, elevation_deg=(-7.0, 52.0),
+              min_range=0.1, max_range=40.0, hz=10.0)
 CAMERA = dict(body="pelvis", pos=(0.0397, 0.0343, 0.4848), rpy_deg=(-0.11, 47.54, 1.46),
               fovy_deg=55.0, resolution=(640, 480))  # D435 color 4:3: ~69 deg hfov
 
@@ -71,6 +79,14 @@ def build(src, cfg):
     for g in spec.geoms:
         if g.parent != spec.worldbody:
             g.group = ROBOT_GEOM_GROUP
+    # the MID-360's frame: the mount the pc assumes (lidar_* defaults), rpy as Rz Ry Rx
+    r, pch, y = (math.radians(a) for a in MID360["rpy_deg"])
+    rx = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
+    ry = np.array([[math.cos(pch), 0, math.sin(pch)], [0, 1, 0], [-math.sin(pch), 0, math.cos(pch)]])
+    rz = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
+    quat = np.zeros(4)
+    mujoco.mju_mat2Quat(quat, (rz @ ry @ rx).ravel())
+    spec.body(MID360["body"]).add_site(name="mid360", pos=MID360["pos"], quat=quat)
     cam = spec.body(CAMERA["body"]).add_camera(
         name="camera", pos=CAMERA["pos"], fovy=CAMERA["fovy_deg"],
         resolution=CAMERA["resolution"])
@@ -103,6 +119,26 @@ def build(src, cfg):
     return spec
 
 
+def sim_xml(scene_file):
+    """The MJCF the sim loads: the scene plus the MID-360 as a MuJoCo engine plugin
+    (mujoco_3d_lidar, built in the image). Kept out of the scene itself: Python's
+    mujoco cannot load a model naming a plugin it has not registered."""
+    c = MID360
+    cfg = {"resolution": f"{c['azimuth_steps']} {c['elevation_steps']}",
+           "azimuth_range": "-3.141592 3.141592",     # inside [-pi, pi] after rounding
+           "elevation_range": " ".join(f"{math.radians(a):.6f}" for a in c["elevation_deg"]),
+           "max_range": c["max_range"], "min_range": c["min_range"], "update_rate": c["hz"],
+           "async": 1,                               # ray casting off the physics thread
+           "geom_group": " ".join(str(g) for g in range(6) if g != ROBOT_GEOM_GROUP)}
+    keys = "".join(f'<config key="{k}" value="{v}"/>' for k, v in cfg.items())
+    return f"""<mujoco model="g1_sim">
+<include file="{scene_file}"/>
+<extension><plugin plugin="mujoco.plugin.lidar"><instance name="mid360">{keys}</instance></plugin></extension>
+<sensor><plugin name="mid360" instance="mid360" objtype="site" objname="mid360"/></sensor>
+</mujoco>
+"""
+
+
 def control_urdf(spec, scene_path):
     """robot_description for mujoco_ros2_control: one position joint per actuator.
     The MJCF is the model; this only declares the ros2_control interfaces."""
@@ -129,8 +165,11 @@ def main(src, cfg_path, out, urdf_out):
     spec.compile()  # fail the image build, not the sim start, on a bad edit
     with open(out, "w") as f:
         f.write(spec.to_xml())
+    sim = out[:-len(".xml")] + "_sim.xml"
+    with open(sim, "w") as f:
+        f.write(sim_xml(os.path.basename(out)))
     with open(urdf_out, "w") as f:
-        f.write(control_urdf(spec, out))
+        f.write(control_urdf(spec, sim))
 
 
 if __name__ == "__main__":

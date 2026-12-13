@@ -48,6 +48,8 @@ services:
       # Software GL (llvmpipe) renders the 640x480 camera headless too: capped, or its
       # threads starve the policy (the viewer overlay uses the same cap).
       LP_NUM_THREADS: "${SIM_GL_THREADS:-2}"
+      # 8 MB shared-memory segments: camera frames go over SHM, not UDP (ros/fastdds.xml)
+      FASTRTPS_DEFAULT_PROFILES_FILE: /app/ros/fastdds.xml
 
   depth:
     <<: *ros

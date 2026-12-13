@@ -11,5 +11,10 @@
           info_topic: /camera/color/camera_info   # the real head camera's names
           image_topic: /camera/color/image_raw    # -> the pc's Depth Anything (depth service)
           depth_topic: /sim/camera/depth          # 32FC1 m, ground truth only
+      lidar:                          # the MID-360 engine plugin's scans (make_scene.py sim_xml)
+        type: "mujoco_ros2_control_plugins/Mujoco3dLidarPlugin"
+        mid360:                       # = the MJCF sensor's name
+          frame_name: livox_frame
+          topic: /sim/livox/points    # raw; ros/mid360.py relays it to /livox/lidar
       push:                           # ~/apply_wrench: the harness's shove
         type: "mujoco_ros2_control_plugins/ExternalWrenchPlugin"

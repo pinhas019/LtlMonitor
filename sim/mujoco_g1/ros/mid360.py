@@ -1,151 +1,78 @@
 #!/usr/bin/env python3
-"""The G1's Livox MID-360 for the sim: /livox/lidar (PointCloud2), as the robot's
-`lidar` row (tools/g1_livox.sh -> livox_ros_driver2) publishes it.
+"""The G1's Livox MID-360 driver, in the sim: the console's "lidar" row.
 
-The installed mujoco_ros2_control ships a 3D-lidar bridge but no MuJoCo engine lidar
-for it to read, so this node ray-casts the sim's own scene XML (mj_multiRay), posed
-from /odom (the pelvis) and /joint_states (the waist), the robot's geoms excluded (the
-pc drops its own body by radius anyway). The scene is the one the sim loaded, read from
-its latched /sim/mujoco_model.
-
-Mount (Unitree G1 URDF: mid360_joint on torso_link): xyz (0.0003, 0, 0.416), and the
-sensor hangs upside-down, tipped 2.3 deg -- exactly the pc's default knobs
-(lidar_roll_deg 180, lidar_pitch_deg 2.3: robot = Rz Ry Rx(roll) . sensor), so the
-release's lidar_input.py reads this cloud with no sim overlay.
-Sensor (Livox MID-360 spec): FOV 360 x (-7..+52) deg in its own frame, range 0.1-40 m,
-range noise 2 cm (1 sigma); 200k pts/s at 10 Hz (MID360_* env to change). Rays are drawn
-at random within the FOV each scan: the MID-360's pattern is non-repetitive.
+The scans come from MuJoCo itself. The sim loads the scene with a mujoco_3d_lidar engine
+plugin (mujoco.plugin.lidar) on a `mid360` site at the real mount (make_scene.py: torso_link,
+xyz (0.0003, 0, 0.416), rpy (180, 2.3, 0), the pc's lidar_* defaults); it ray-casts inside
+the physics against the scene (robot geoms excluded), and mujoco_ros2_control's
+Mujoco3dLidarPlugin publishes the raw rays on /sim/livox/points (livox_frame, x y z, NaN =
+no return). This row is the driver on top, so starting/stopping it starts/stops
+/livox/lidar as on the robot, and it makes the cloud look like the real driver's:
+  * no-returns dropped (the real driver sends none),
+  * range noise along each ray (NOISE_M, 1 sigma; the Livox spec is ~2 cm),
+  * an intensity field (the real driver has one; constant here),
+  * no scans while /odom is stale (STALE_S): the sim is restarting (a map switch) and the
+    robot is nowhere. This also keeps the pc release's lidar_input alive: an odometry gap
+    crashed its accumulator (awesome-humanoid-pc PR #72).
 """
-import time
-import math
 import os
+import time
 
 import numpy as np
 
-MOUNT_XYZ = (0.0003, 0.0, 0.416)            # in torso_link
-MOUNT_RPY_DEG = (180.0, 2.3, 0.0)           # sensor -> torso, the pc's lidar_* defaults
-ROBOT_GROUP = 3                              # make_scene.py puts the robot's geoms here
+NOISE_M = float(os.environ.get("MID360_NOISE_M", "0.02"))
+STALE_S = 0.2
+INTENSITY = 100.0
 
 
-def rotation(roll_deg, pitch_deg, yaw_deg):
-    """Rz(yaw) Ry(pitch) Rx(roll): the pc's lidar_cloud.mount_rotation convention."""
-    r, p, y = (math.radians(a) for a in (roll_deg, pitch_deg, yaw_deg))
-    rx = np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
-    ry = np.array([[math.cos(p), 0, math.sin(p)], [0, 1, 0], [-math.sin(p), 0, math.cos(p)]])
-    rz = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
-    return rz @ ry @ rx
+def driver_points(xyz, rng, noise=NOISE_M):
+    """Raw plugin rays [N,3] (NaN = no return) -> [M,4] x y z intensity, noisy range."""
+    xyz = np.asarray(xyz, np.float64)
+    xyz = xyz[np.isfinite(xyz).all(axis=1)]
+    r = np.linalg.norm(xyz, axis=1)
+    xyz, r = xyz[r > 0], r[r > 0]
+    scale = (r + rng.normal(0.0, noise, len(r))) / r
+    out = np.empty((len(xyz), 4), np.float32)
+    out[:, :3] = xyz * scale[:, None]
+    out[:, 3] = INTENSITY
+    return out
 
 
-def directions(n, rng, vmin_deg=-7.0, vmax_deg=52.0):
-    """n unit rays in the sensor frame, uniform over the FOV's solid angle."""
-    az = rng.uniform(-math.pi, math.pi, n)
-    s = rng.uniform(math.sin(math.radians(vmin_deg)), math.sin(math.radians(vmax_deg)), n)
-    c = np.sqrt(1 - s * s)
-    return np.column_stack([c * np.cos(az), c * np.sin(az), s])
-
-
-class Mid360:
-    def __init__(self, model, points=20000, rmin=0.1, rmax=40.0, noise=0.02, seed=None):
-        import mujoco
-        self.mj, self.m = mujoco, model
-        self.d = mujoco.MjData(model)
-        self.torso = model.body("torso_link").id
-        self.n, self.rmin, self.rmax, self.noise = points, rmin, rmax, noise
-        self.rng = np.random.default_rng(seed)
-        self.r_mount = rotation(*MOUNT_RPY_DEG)
-        self.groups = np.array([0 if g == ROBOT_GROUP else 1 for g in range(6)], np.uint8)
-
-    def pose(self, qpos):
-        """Sensor origin and sensor->world rotation for this robot state."""
-        self.d.qpos[:] = qpos
-        self.mj.mj_kinematics(self.m, self.d)
-        rt = self.d.xmat[self.torso].reshape(3, 3)
-        return self.d.xpos[self.torso] + rt @ np.array(MOUNT_XYZ), rt @ self.r_mount
-
-    def scan(self, qpos):
-        """[N, 3] float32 hits in the sensor frame (upside-down, as the real driver's)."""
-        origin, r_ws = self.pose(qpos)
-        dirs = directions(self.n, self.rng)
-        vec = np.ascontiguousarray(dirs @ r_ws.T)
-        geomid = np.zeros(self.n, np.int32)
-        dist = np.zeros(self.n, np.float64)
-        self.mj.mj_multiRay(self.m, self.d, origin, vec.ravel(), self.groups, 1, -1,
-                            geomid, dist, None, self.n, self.rmax)
-        hit = (dist >= self.rmin) & (dist <= self.rmax) & (geomid >= 0)
-        rng_m = dist[hit] + self.rng.normal(0, self.noise, int(hit.sum()))
-        return (dirs[hit] * rng_m[:, None]).astype(np.float32)
+def fresh(now, last_odom, stale=STALE_S):
+    return last_odom is not None and now - last_odom <= stale
 
 
 def main():
-    import mujoco
     import rclpy
     from nav_msgs.msg import Odometry
-    from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import JointState, PointCloud2, PointField
-
-    from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-    from std_msgs.msg import String
+    from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+    from sensor_msgs.msg import PointCloud2, PointField
+    from sensor_msgs_py import point_cloud2 as pc2
 
     rclpy.init()
-    node = rclpy.create_node("mid360_sim")
-    hz = float(os.environ.get("MID360_HZ", "10"))
-    pts = int(float(os.environ.get("MID360_PTS_S", "200000")) / hz)
-    # the scene the sim actually loaded (ros/sim.launch.py latches it), reloaded when the
-    # viewer panel switches maps: never a mismatch
-    w = {"xml": None, "lidar": None}
-    state = {"stamp": None}
-
-    def load(xml):
-        model = mujoco.MjModel.from_xml_path(xml)
-        free = next(j for j in range(model.njnt) if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE)
-        w.update(xml=xml, lidar=Mid360(model, points=pts), qpos=model.qpos0.copy(),
-                 fadr=model.jnt_qposadr[free],
-                 jadr={model.joint(j).name: model.joint(j).qposadr[0] for j in range(model.njnt)})
-        state["stamp"] = None
-        print(f"[mid360] /livox/lidar from {xml}: {pts} pts x {hz:g} Hz, "
-              f"mount {MOUNT_XYZ} rpy {MOUNT_RPY_DEG} on torso_link", flush=True)
-
-    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                         reliability=ReliabilityPolicy.RELIABLE)
-    node.create_subscription(String, "/sim/mujoco_model",
-                             lambda m: m.data != w["xml"] and load(m.data), latched)
-
+    node = rclpy.create_node("mid360_driver_sim")
+    rng = np.random.default_rng()
+    odom = {"t": None}
     pub = node.create_publisher(PointCloud2, "/livox/lidar", qos_profile_sensor_data)
     fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1)
               for i, n in enumerate(("x", "y", "z", "intensity"))]
 
-    def on_odom(m):
-        if w["lidar"] is None:
+    def on_scan(m):
+        if not fresh(time.monotonic(), odom["t"]):
             return
-        p, o = m.pose.pose.position, m.pose.pose.orientation
-        w["qpos"][w["fadr"]:w["fadr"] + 7] = (p.x, p.y, p.z, o.w, o.x, o.y, o.z)
-        state["stamp"], state["rx"] = m.header.stamp, time.monotonic()
+        pts = driver_points(pc2.read_points_numpy(m, field_names=("x", "y", "z")), rng)
+        out = PointCloud2(height=1, width=len(pts), fields=fields, is_bigendian=False,
+                          point_step=16, row_step=16 * len(pts), is_dense=True,
+                          data=pts.tobytes())
+        out.header = m.header                    # the sim's stamp, livox_frame
+        pub.publish(out)
 
-    def on_joints(m):
-        if w["lidar"] is None:
-            return
-        for name, q in zip(m.name, m.position):
-            if name in w["jadr"]:
-                w["qpos"][w["jadr"][name]] = q
-
-    def tick():
-        # No scans while the sim is not running (a map switch restarts it for a few s):
-        # the robot is not anywhere then. It also keeps the pc release's lidar_input
-        # (1.0.27) alive: a scan without fresh odometry followed by one with it crashes
-        # its Accumulator (docs/system.md). ponytail: 0.2 s, i.e. ~90 missed /odom msgs.
-        if state["stamp"] is None or time.monotonic() - state["rx"] > 0.2:
-            return
-        xyz = w["lidar"].scan(w["qpos"])
-        data = np.column_stack([xyz, np.full(len(xyz), 100.0, np.float32)]).astype(np.float32)
-        msg = PointCloud2(height=1, width=len(data), fields=fields, is_bigendian=False,
-                          point_step=16, row_step=16 * len(data), is_dense=True,
-                          data=data.tobytes())
-        msg.header.stamp, msg.header.frame_id = state["stamp"], "livox_frame"
-        pub.publish(msg)
-
-    node.create_subscription(Odometry, "/odom", on_odom, 10)
-    node.create_subscription(JointState, "/joint_states", on_joints, 10)
-    node.create_timer(1.0 / hz, tick)
+    # best effort, newest only: a reliable depth-1 reader of the 450 Hz /odom gets ~2 Hz
+    node.create_subscription(Odometry, "/odom", lambda m: odom.__setitem__("t", time.monotonic()),
+                             QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
+    node.create_subscription(PointCloud2, "/sim/livox/points", on_scan, qos_profile_sensor_data)
+    print(f"[mid360] /livox/lidar from the MuJoCo lidar plugin (/sim/livox/points), "
+          f"noise {NOISE_M} m", flush=True)
     rclpy.spin(node)
 
 
