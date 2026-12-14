@@ -14,7 +14,7 @@ Plan, highest risk first; one commit each:
 - M2 DONE: the render depth on `/camera/aligned_depth_to_color/image_raw` (32FC1 m; the pc reads it as the D435i 16UC1).
 - M3 DONE: `arm_sdk.py` answers `rt/lowstate` + `rt/arm_sdk`; the sim agent runs the release's arm row. Checked: arm_server -> READY_Q within 8 mm, standing.
 - M4 DONE: arms at arm_server's gains (60/1.5), Inspire hand boxes (the MJCF rubber hands do not collide), box handles, arms down in the keyframe. The pc's BoxPickSkill + real arm_server: held 3/3.
-- M5 DONE (config): console seeds pick_place camera g1_head; docker-compose.pick.yml. NOT yet run from the app's Pick & place tab.
+- M5 DONE (config): console seeds pick_place camera g1_head; docker-compose.pick.yml. Pick 5/5, place OK (skill level). NOT yet run from the app tab via the console (needs the user's stack down: fixed ports, domain 0).
 
 ---
 
