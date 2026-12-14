@@ -3,6 +3,8 @@
 
   DDS "loco" (lo, LOCO_DDS_DOMAIN)  <- robot/src/loco_server.py's LocoClient, unchanged
   /odom, /joint_states              -> WalkPolicy (50 Hz)
+  DDS rt/arm_sdk, rt/lowstate (same) <-> robot/src/arm_server.py, unchanged (arm_sdk.py):
+                                       its arm/waist targets blended in by its handover weight
   /position_controller/commands     -> 27 joint targets (legs from the policy, arms down, rest 0)
 
 Refuses ROS domain 0 and a non-localhost ROS graph: the sim never joins the lab's.
@@ -16,6 +18,7 @@ import numpy as np
 import yaml
 
 from loco_service import LocoState, serve
+import arm_sdk
 from walk_policy import LEG_DEFAULT, LEG_JOINTS, POLICY_DT, WalkPolicy, gravity_in_body, upright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -189,6 +192,12 @@ def main():
     policy_path, policy = os.environ.get("G1_POLICY", "/opt/g1/motion.pt"), None
     loco = LocoState()
     serve(loco, int(os.environ.get("LOCO_DDS_DOMAIN", "1")))
+    # rt/arm_sdk + rt/lowstate (arm_sdk.py), on the loco service's domain: the robot's own
+    # arm_server drives the arms through the same weight handover as on the robot.
+    arm = arm_sdk.ArmSdk()
+    state = {}
+    arm_sdk.serve(arm, lambda: ((state["pos"], state["vel_j"], state["quat"], state["ang"])
+                                if "pos" in state and "quat" in state else None))
 
     rclpy.init()
     node = rclpy.create_node("g1_walk_policy")
@@ -214,10 +223,14 @@ def main():
         sim_t["last"] = t
     node.create_subscription(Clock, "/clock", on_clock, 10)
     node.create_subscription(String, "/sim/reset_robot", lambda m: ask_reset(m.data or "panel"), 1)
-    state = {}
+
+    def send():
+        # every upper-body target through the arm_sdk weight (0 = these, the loco side's)
+        pub.publish(Float64MultiArray(data=arm.blend(order, targets.tolist())))
 
     def on_joints(m):
         pos, vel = dict(zip(m.name, m.position)), dict(zip(m.name, m.velocity))
+        state["pos"], state["vel_j"] = pos, vel
         state["q"] = np.array([pos[n] for n in LEG_JOINTS])
         state["dq"] = np.array([vel[n] for n in LEG_JOINTS])
 
@@ -251,7 +264,7 @@ def main():
         if policy is None:
             # Until the policy runs, command the keyframe's pose: the forward controller
             # otherwise holds its startup command and jolts the robot right after the reset.
-            pub.publish(Float64MultiArray(data=targets.tolist()))
+            send()
         # first: a reset call sent to a sim that then restarted never answers
         if asked["reset"] is not None:
             print(f"[policy] reset asked ({asked['reset']}): back to 'stand'", flush=True)
@@ -293,7 +306,7 @@ def main():
             # ponytail: zero = damp here (position actuators cannot drop their KD); arms keep
             # their pose. Lying down in damp is expected: no fall reset.
             targets[leg_idx] = LEG_DEFAULT if posture == "lock" else state["q"]
-            pub.publish(Float64MultiArray(data=targets.tolist()))
+            send()
             if phase.get("posture") != posture:
                 print(f"[policy] fsm {loco.fsm_id}: {posture}, policy paused", flush=True)
             phase["posture"] = posture
@@ -328,7 +341,7 @@ def main():
         legs = policy.step(state["ang"], state["quat"], state["q"], state["dq"],
                            saturate(hold.command(cmd, *state["xy"], state["yaw"])))
         targets[leg_idx] = stand.targets(legs, g, state["ang"], vel)
-        pub.publish(Float64MultiArray(data=targets.tolist()))
+        send()
         if policy.ticks == READY_AFTER_TICKS:
             if not upright(state["z"], state["quat"]):
                 if not os.path.exists(READY_FILE):   # the first start: a broken sim, say so

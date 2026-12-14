@@ -27,11 +27,13 @@ class Spec:
 
 
 def test_bridge_is_the_t265_model_and_absent_hardware_fails():
-    specs = A.sim_specs({"loco": "LIVE", "watchdog": "LIVE", "bridge": "X", "lidar": "X", "arm": "X"}, Spec)
+    specs = A.sim_specs({"loco": "LIVE", "watchdog": "LIVE", "bridge": "X", "lidar": "X", "arm": "LIVE",
+                         "slam": "X"}, Spec)
     assert "mid360.py" in specs["lidar"].cmd("cable", False)
     assert specs["loco"] == "LIVE" and specs["watchdog"] == "LIVE"
     assert "t265_odom.py" in specs["bridge"].cmd("cable", False)
-    assert "exit 1" in specs["arm"].cmd("cable", False)
+    assert specs["arm"] == "LIVE"                      # the release's arm_server: the sim answers it
+    assert "exit 1" in specs["slam"].cmd("cable", False)
 
 
 class ApiError(Exception):

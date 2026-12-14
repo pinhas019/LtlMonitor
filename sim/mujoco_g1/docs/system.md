@@ -71,6 +71,9 @@ seeing topics with no data.
     (`bodies:` in a map, `make_scene.add_body`); the marks are visual only. Checked offline:
     the pc's `grasp.observe` on the rendered head-camera frame finds it at face x 0.380,
     width 13.2 cm, top 0.152, bottom -0.022 (pelvis frame), the twin's numbers within 3 mm.
+    The arm path, checked in an isolated stack (2026-12-14): the release's arm_server took
+    the arms (weight 0 -> 1), drove them to the pick's READY_Q within 8 mm and handed them
+    back, the robot standing throughout.
 
 Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
 `ros/map_selector.py`); the container and every other service stay up. The policy resets
@@ -117,12 +120,13 @@ host's X display (`/tmp/.X11-unix` mounted, `xhost +SI:localuser:<you>`).
 | app row | `console` | `maps/metric_map_app.py` → gridmap (Depth Anything V2, CUDA) + path_manager (A*) | — |
 | control / movement / heartbeat / orchestrator rows | `console` | the release's scripts | — |
 | head camera | `sim` | — | MuJoCo CameraPlugin, 640×480 RGB at the D435i's hand-eye calibration (pelvis, pitch 47.54°) |
+| arms (`arm` row) | `g1`, `policy` | the release's `arm_server.py`, unchanged (`--iface lo --domain 0`) | `arm_sdk.py` in the policy node answers its `rt/lowstate` (500 Hz: 29 motors in unitree_hg order, waist roll/pitch locked at 0, IMU quaternion and gyro) and takes its `rt/arm_sdk`: the upper-body targets = (1 − w) · the walking side's (`ARM_POSE`, waist 0) + w · arm_sdk's, w = `motor_cmd[29].q`, as the firmware hands over. A command older than 0.5 s counts as w = 0. The commanded kp/kd/tau are not applied: the sim's position actuators keep their own gains |
 | config | `g1`, `console` | config 1.0.48 | `local.yaml` on both sides (§5) |
 
 Expected failures, the same as on a real pc or G1 that lacks the hardware:
 - `pick_planner`: rc 3, because there is no `trav:curobo` image.
 - head: there is no servo; the user's G1 has a fixed D435i.
-- `arm`, `utlidar`, `slam`, `rf_pub`: not in the sim.
+- `utlidar`, `slam`, `rf_pub`: not in the sim.
 
 ## 3. The docker stand-in (`pcshim/`)
 
