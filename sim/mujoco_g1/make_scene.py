@@ -9,7 +9,7 @@ Edits, all on Unitree's file via MjSpec, nothing hand-copied:
   * an RGB-D camera at the real G1 head D435i's hand-eye calibration (pelvis frame, xyz
     0.0397 0.0343 0.4848, rpy -0.11 47.54 1.46 deg; config pick_place.yaml), 640x480 like
     the real color stream. Its color is what the pc's Depth Anything sees; its rendered
-    depth is ground truth only (/sim/camera/depth), nothing plans on it;
+    depth is the D435i's aligned depth topic, which the box pick reads;
   * robot geoms -> group 3, which the camera plugin does not render, so the depth cloud
     sees the world, not the robot's own legs;
   * static obstacles from scene.yaml (or maze.yaml: the maze scene).

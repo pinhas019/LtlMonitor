@@ -7,7 +7,7 @@
   /position_controller/commands  <- policy_node (27 joint targets, 50 Hz)
   /camera/color/image_raw, /camera/color/camera_info   CameraPlugin, head camera, 640x480
                              (the pc's Depth Anything turns it into /depth_anything/points)
-  /sim/camera/depth          the render's depth, ground truth only
+  /camera/aligned_depth_to_color/image_raw   the render's depth (32FC1 m): the pick's depth
   /push/apply_wrench         ExternalWrenchPlugin "push" (the harness's shove)
   /path_manager/reset_odom_origin  "sim-start", once, 15 s after start: a (re)started sim
                              puts the robot back at (0,0); a navigator still running from
