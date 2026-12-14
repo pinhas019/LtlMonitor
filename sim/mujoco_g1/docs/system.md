@@ -65,6 +65,12 @@ seeing topics with no data.
   - **maze:** three corridors, with pillars, crates and a knee-high box.
   - **rooms:** three rooms joined by 1.2 m doorways, with furniture. Route (3,-1) → (5,-1) →
     (7,0) → (7,3) → (5,4).
+  - **pick:** a table with the pc's pick box on it (`maps/pick.yaml`): red, 13 x 10 x 17.5 cm,
+    0.5 kg, black X marks near the four corners of the face toward the robot. The layout is
+    the pc's own twin frames (face 0.38 m ahead, table top 0.77 m). The box is a free body
+    (`bodies:` in a map, `make_scene.add_body`); the marks are visual only. Checked offline:
+    the pc's `grasp.observe` on the rendered head-camera frame finds it at face x 0.380,
+    width 13.2 cm, top 0.152, bottom -0.022 (pelvis frame), the twin's numbers within 3 mm.
 
 Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
 `ros/map_selector.py`); the container and every other service stay up. The policy resets

@@ -104,6 +104,8 @@ def build(src, cfg):
         spec.worldbody.add_geom(name=ob["name"], type=shapes[ob.get("type", "box")],
                                 pos=ob["pos"], size=ob["size"], material=mat.name,
                                 quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+    for b in cfg.get("bodies", []):
+        add_body(spec, b)
     if "floor" in cfg:
         tex = next(t for t in spec.textures if t.name == "groundplane")
         tex.rgb1, tex.rgb2 = cfg["floor"]
@@ -117,6 +119,48 @@ def build(src, cfg):
             ctrl[i] = LEG_DEFAULT[LEG_JOINTS.index(a.target)]
     spec.add_key(name="stand", qpos=qpos.tolist(), ctrl=ctrl)
     return spec
+
+
+def add_body(spec, b):
+    """A free (movable) box from the map's `bodies:`: name, pos (centre, world), size (half
+    extents), mass, rgba, friction, optional yaw_deg and `marks`. Marks are black X's drawn
+    on one face near its four corners, as on the real pick box (the pc's detector finds the
+    box by them, profile red_box_black_x): face (-x/+x/-y/+y, in the box frame), size_m (the
+    X's span), stroke_m, inset_m (mark centre to the face's corner, the pc's MARK_INSET_M).
+    The marks are visual only: no contact, no mass. Added after the robot's geoms are put in
+    group 3, so the camera and the lidar see the box."""
+    yaw = math.radians(b.get("yaw_deg", 0.0))
+    body = spec.worldbody.add_body(name=b["name"], pos=b["pos"],
+                                   quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+    body.add_freejoint(name=f"{b['name']}_free")
+    sx, sy, sz = b["size"]
+    body.add_geom(name=b["name"], type=mujoco.mjtGeom.mjGEOM_BOX, size=b["size"],
+                  mass=b.get("mass", 0.5), rgba=b.get("rgba", [0.85, 0.05, 0.05, 1]),
+                  friction=b.get("friction", [0.8, 0.005, 0.0001]), condim=4)
+    mk = b.get("marks")
+    if not mk:
+        return
+    face = mk.get("face", "-x")
+    axis, sign = "xy".index(face[1]), (1 if face[0] == "+" else -1)
+    half, span = (sx, sy)[axis], (sy, sx)[axis]      # normal half depth, the face's half width
+    L, w, d = mk.get("size_m", 0.016) * math.sqrt(2) / 2, mk.get("stroke_m", 0.003) / 2, 0.0005
+    inset = mk.get("inset_m", 0.01)
+    normal = [0.0, 0.0, 0.0]
+    normal[axis] = 1.0
+    for u in (-1, 1):
+        for v in (-1, 1):
+            c = [0.0, 0.0, v * (sz - inset)]
+            c[axis] = sign * (half + d)
+            c[1 - axis] = u * (span - inset)
+            for k, ang in enumerate((45.0, -45.0)):
+                # a thin bar in the face plane, turned +-45 deg about the face normal
+                a = math.radians(ang)
+                quat = [math.cos(a / 2)] + [math.sin(a / 2) * x for x in normal]
+                size = [0.0, 0.0, L]
+                size[axis], size[1 - axis] = d, w
+                body.add_geom(name=f"{b['name']}_x{u}{v}{k}", type=mujoco.mjtGeom.mjGEOM_BOX,
+                              pos=c, quat=quat, size=size, contype=0, conaffinity=0,
+                              mass=0, density=0, rgba=mk.get("rgba", [0.02, 0.02, 0.02, 1]))
 
 
 def sim_xml(scene_file):

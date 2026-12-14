@@ -51,3 +51,27 @@ def test_the_mid360_site_is_the_pcs_mount_and_the_sim_loads_the_plugin():
     assert '<include file="maze.xml"/>' in sim and 'plugin="mujoco.plugin.lidar"' in sim
     assert 'key="geom_group" value="0 1 2 4 5"' in sim                    # never the robot
     assert "/opt/g1/maze_sim.xml" in open("/opt/g1/maze.urdf", encoding="utf-8").read()
+
+
+def test_the_pick_box_is_free_marked_and_seen_by_the_camera():
+    """maps/pick.yaml: a free box with 4 X marks (2 bars each) on its face toward the robot,
+    the marks visual only, nothing of it in the robot's hidden group 3."""
+    import os
+    import mujoco
+    import pytest
+    if not os.path.exists("/opt/g1/pick.xml"):
+        pytest.skip("the scene is built into the image")
+    m = mujoco.MjModel.from_xml_path("/opt/g1/pick.xml")
+    b = m.body("pick_box").id
+    assert m.jnt_type[m.body_jntadr[b]] == mujoco.mjtJoint.mjJNT_FREE
+    geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == b]
+    marks = [g for g in geoms if m.geom(g).name.startswith("pick_box_x")]
+    assert len(marks) == 8 and len(geoms) == 9
+    assert all(m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0 for g in marks)
+    assert all(m.geom_pos[g][0] < -0.05 for g in marks)        # on the -x face, toward the robot
+    assert all(m.geom_group[g] != 3 for g in geoms)
+    assert abs(m.body_mass[b] - 0.5) < 1e-6
+    # the stand keyframe (every reset) puts the box back on the table
+    k = m.key("stand").id
+    q = m.key_qpos[k][m.jnt_qposadr[m.body_jntadr[b]]:][:3]
+    assert abs(q[0] - 0.43) < 1e-6 and abs(q[2] - 0.8575) < 1e-6
