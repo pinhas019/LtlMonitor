@@ -74,6 +74,20 @@ seeing topics with no data.
     The arm path, checked in an isolated stack (2026-12-14): the release's arm_server took
     the arms (weight 0 -> 1), drove them to the pick's READY_Q within 8 mm and handed them
     back, the robot standing throughout.
+    The box carries the handles the pc's planner models along its top (`parts:`, flange_*:
+    0.38 m across, 5.5-14 cm behind the face). The map gives the robot the real G1's
+    **Inspire hands** (`hands: inspire`, `make_scene.inspire_hands`): the planner's own
+    palm / fingers / thumb boxes on each wrist, solid, rubbery (friction 1.2, condim 4).
+    Unitree's MJCF has rubber hands that are visual only (contype 0): a palm went through
+    the box. The **arms run at arm_server's gains** (kp 60, kd 1.5, every map): the pick's
+    touch-to-close reads contact as the arm lagging its command by 8 mm, which stiff arms
+    (200/5) never showed. The stand keyframe has the arms down (`ARM_POSE`), so the long
+    hands do not hit the table on a reset (it shoved the robot 24 cm back).
+    **The whole pick, checked 3/3 in an isolated stack (2026-12-14):** the pc's own
+    `BoxPickSkill` (hand_model inspire, CPU planner, the g1_head camera off ROS) with the
+    release's arm_server: look -> plan -> take -> approach -> both hands touch (4.4 / 4.5 cm
+    into a 4.0 cm close) -> lift -> held; the camera shows the box off the table; the robot
+    stands throughout.
 
 Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
 `ros/map_selector.py`); the container and every other service stay up. The policy resets

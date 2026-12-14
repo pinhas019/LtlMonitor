@@ -66,12 +66,19 @@ def test_the_pick_box_is_free_marked_and_seen_by_the_camera():
     assert m.jnt_type[m.body_jntadr[b]] == mujoco.mjtJoint.mjJNT_FREE
     geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == b]
     marks = [g for g in geoms if m.geom(g).name.startswith("pick_box_x")]
-    assert len(marks) == 8 and len(geoms) == 9
+    assert len(marks) == 8 and len(geoms) == 10                  # body, handles, 8 bars
     assert all(m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0 for g in marks)
     assert all(m.geom_pos[g][0] < -0.05 for g in marks)        # on the -x face, toward the robot
     assert all(m.geom_group[g] != 3 for g in geoms)
-    assert abs(m.body_mass[b] - 0.5) < 1e-6
+    assert abs(m.body_mass[b] - 0.6) < 1e-6                     # 0.5 box + 0.1 handles
     # the stand keyframe (every reset) puts the box back on the table
     k = m.key("stand").id
     q = m.key_qpos[k][m.jnt_qposadr[m.body_jntadr[b]]:][:3]
     assert abs(q[0] - 0.43) < 1e-6 and abs(q[2] - 0.8575) < 1e-6
+    # the Inspire hands, solid; no rubber hand left
+    for side in ("left", "right"):
+        g = m.geom(f"{side}_inspire_palm").id
+        assert m.body(m.geom_bodyid[g]).name == f"{side}_wrist_yaw_link"
+        assert m.geom_contype[g] == 1 and m.geom_conaffinity[g] == 1 and m.geom_condim[g] == 4
+    assert abs(m.geom_pos[m.geom("right_inspire_thumb").id][1] + m.geom_pos[m.geom("left_inspire_thumb").id][1]) < 1e-9
+    assert not any("rubber" in m.mesh(m.geom_dataid[g]).name for g in range(m.ngeom) if m.geom_dataid[g] >= 0)

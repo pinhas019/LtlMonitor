@@ -6,9 +6,12 @@
 # free: it can be pushed, lifted and knocked off; a reset (Viewer panel, a fall) puts it back.
 #
 #   y  ^        +-------------+  table 0.7 x 1.2 m, top 0.77 m, near edge x 0.30
-#      |  (0,0) |  [box]      |  box 0.10 deep, 0.13 wide, 0.175 high, 0.5 kg
+#      |  (0,0) |  [box]      |  box 0.10 deep, 0.13 wide, 0.175 high, 0.5 kg, handles 0.38 wide
 #      +--> x   +-------------+
 #             x=0.30        x=1.00
+# The real G1's Inspire hands (make_scene.inspire_hands): the pick plans for them, and the
+# MJCF's rubber hands do not collide.
+hands: inspire
 floor: [[0.45, 0.36, 0.27], [0.36, 0.28, 0.2]]
 obstacles:
   - {name: table_top, pos: [0.65, 0.0, 0.75], size: [0.35, 0.6, 0.02], rgba: [0.85, 0.72, 0.52, 1], emission: 0.2}
@@ -23,3 +26,8 @@ bodies:
     mass: 0.5
     rgba: [0.9, 0.05, 0.05, 1]
     marks: {face: "-x", size_m: 0.016, stroke_m: 0.003, inset_m: 0.01}
+    # The handles along its top, as the pc's planner models them (skills/pick/planner.py
+    # flange_*: 0.055..0.14 m behind the marked face, 0.19 m half width across, 1.5 cm thick
+    # under the top). The hands hold the box below them.
+    parts:
+      - {pos: [0.0475, 0.0, 0.08], size: [0.0425, 0.19, 0.0075], mass: 0.1}

@@ -29,7 +29,18 @@ LEG_JOINTS = [f"{s}_{j}_joint" for s in ("left", "right")
 LEG_KP = [100.0, 100.0, 100.0, 150.0, 40.0, 40.0] * 2
 LEG_KD = [2.0, 2.0, 2.0, 4.0, 2.0, 2.0] * 2
 LEG_DEFAULT = [-0.1, 0.0, 0.0, 0.3, -0.2, 0.0] * 2
-UPPER_KP, UPPER_KD = 200.0, 5.0          # waist + arms held at 0
+UPPER_KP, UPPER_KD = 200.0, 5.0          # the waist (yaw; roll/pitch are locked in this MJCF)
+# The arms at the gains the robot's arm_server commands on rt/arm_sdk (ARM_KP, ARM_KD): the
+# pick's touch-to-close reads contact as the arm lagging its command (8 mm), which needs the
+# robot's soft arms; at 200/5 a hand pushed the box 3 cm without the lag showing (2026-12-14).
+# ponytail: the same gains under the walking controller (weight 0), whose own are not known.
+ARM_KP, ARM_KD = 60.0, 1.5
+# Arms down at the sides, as the real G1 walks (Unitree's arm pose): the walking side's arm
+# targets (policy_node) and the stand keyframe. At 0 the elbows sit at 90 deg, forearms
+# forward: the "handshake" look.
+ARM_POSE = {f"{s}_{j}_joint": v for s, sign in (("left", 1), ("right", -1))
+            for j, v in (("shoulder_pitch", 0.3), ("shoulder_roll", 0.25 * sign), ("elbow", 0.97))}
+ARM_PARTS = ("shoulder", "elbow", "wrist")
 LEG_ARMATURE, LEG_DAMPING, LEG_FRICTIONLOSS = 0.01, 0.001, 0.1
 ROBOT_GEOM_GROUP = 3                     # mjv_defaultOption draws 0-2 only
 # The real G1 head D435i's HAND-EYE CALIBRATION (config pc/pick_place.yaml
@@ -73,9 +84,12 @@ def build(src, cfg):
             # the whole robot (0.45 rad/s yaw-rate RMS on a held stand; 0 with it).
             j.armature = LEG_ARMATURE
     for a in spec.actuators:
-        kp, kd = gains.get(a.target, (UPPER_KP, UPPER_KD))
+        arm = any(f"_{p}_" in a.target for p in ARM_PARTS)
+        kp, kd = gains.get(a.target, (ARM_KP, ARM_KD) if arm else (UPPER_KP, UPPER_KD))
         a.set_to_position(kp=kp, kv=kd)
         a.ctrllimited = mujoco.mjtLimited.mjLIMITED_FALSE  # targets, not torques
+    if cfg.get("hands") == "inspire":
+        inspire_hands(spec)
     for g in spec.geoms:
         if g.parent != spec.worldbody:
             g.group = ROBOT_GEOM_GROUP
@@ -117,13 +131,49 @@ def build(src, cfg):
         if a.target in LEG_JOINTS:
             qpos[m.jnt_qposadr[m.joint(a.target).id]] = LEG_DEFAULT[LEG_JOINTS.index(a.target)]
             ctrl[i] = LEG_DEFAULT[LEG_JOINTS.index(a.target)]
+        elif a.target in ARM_POSE:
+            # the arms down too: at 0 the forearms stick forward, and solid Inspire hands hit
+            # the pick table on every reset (the robot was shoved 24 cm back, 2026-12-14)
+            qpos[m.jnt_qposadr[m.joint(a.target).id]] = ARM_POSE[a.target]
+            ctrl[i] = ARM_POSE[a.target]
     spec.add_key(name="stand", qpos=qpos.tolist(), ctrl=ctrl)
     return spec
 
 
+# The Inspire RH56 hands the real G1 wears, as the pc's pick planner models them (skills/pick/
+# arm_geometry.py _HAND_BOXES["inspire"], measured from Unitree's
+# g1_29dof_rev_1_0_with_inspire_hand_FTP.urdf, fingers OPEN): boxes (min, max) in the LEFT
+# wrist_yaw_link frame; the right hand mirrors y. Unitree's MJCF has rubber hands, and those
+# are VISUAL ONLY (contype 0): a palm went through the box (2026-12-14).
+# ponytail: open fingers only (the pick never closes them, finger_commands off); the hand's
+# mass stays the rubber hand's (in the wrist link's inertia).
+INSPIRE_BOXES = {"palm": ((0.0415, -0.0301, -0.0446), (0.2025, 0.0350, 0.0447)),
+                 "fingers": ((0.1821, -0.0167, -0.0477), (0.2883, 0.0097, 0.0427)),
+                 "thumb": ((0.0954, -0.0531, 0.0203), (0.1691, -0.0119, 0.1213))}
+HAND_FRICTION = [1.2, 0.02, 0.002]       # rubbery pads; condim 4, or the box pivots in the grip
+
+
+def inspire_hands(spec):
+    """The rubber hands' meshes -> the Inspire hand as three solid boxes per side."""
+    for g in list(spec.geoms):
+        if g.meshname.endswith("_rubber_hand"):
+            spec.delete(g)
+    for side, sy in (("left", 1.0), ("right", -1.0)):
+        body = spec.body(f"{side}_wrist_yaw_link")
+        for part, (lo, hi) in INSPIRE_BOXES.items():
+            lo_, hi_ = list(lo), list(hi)
+            if sy < 0:
+                lo_[1], hi_[1] = -hi[1], -lo[1]
+            body.add_geom(name=f"{side}_inspire_{part}", type=mujoco.mjtGeom.mjGEOM_BOX,
+                          pos=[(a + b) / 2 for a, b in zip(lo_, hi_)],
+                          size=[(b - a) / 2 for a, b in zip(lo_, hi_)], mass=0, density=0,
+                          friction=HAND_FRICTION, condim=4, rgba=[0.25, 0.25, 0.27, 1])
+
+
 def add_body(spec, b):
     """A free (movable) box from the map's `bodies:`: name, pos (centre, world), size (half
-    extents), mass, rgba, friction, optional yaw_deg and `marks`. Marks are black X's drawn
+    extents), mass, rgba, friction, optional yaw_deg, `parts` (more solid boxes in the box's
+    frame: pos, size, mass, rgba) and `marks`. Marks are black X's drawn
     on one face near its four corners, as on the real pick box (the pc's detector finds the
     box by them, profile red_box_black_x): face (-x/+x/-y/+y, in the box frame), size_m (the
     X's span), stroke_m, inset_m (mark centre to the face's corner, the pc's MARK_INSET_M).
@@ -137,6 +187,12 @@ def add_body(spec, b):
     body.add_geom(name=b["name"], type=mujoco.mjtGeom.mjGEOM_BOX, size=b["size"],
                   mass=b.get("mass", 0.5), rgba=b.get("rgba", [0.85, 0.05, 0.05, 1]),
                   friction=b.get("friction", [0.8, 0.005, 0.0001]), condim=4)
+    # extra solid parts in the box's frame (the pick box's handles): pos, size (half), mass
+    for i, part in enumerate(b.get("parts", [])):
+        body.add_geom(name=f"{b['name']}_part{i}", type=mujoco.mjtGeom.mjGEOM_BOX,
+                      pos=part["pos"], size=part["size"], mass=part.get("mass", 0.05),
+                      rgba=part.get("rgba", b.get("rgba", [0.85, 0.05, 0.05, 1])),
+                      friction=b.get("friction", [0.8, 0.005, 0.0001]), condim=4)
     mk = b.get("marks")
     if not mk:
         return
