@@ -1,0 +1,25 @@
+# Pick: the pc's box pick (skills/pick, pick_place) at a table. The robot starts at (0,0)
+# facing +x. The layout is the pc's own twin frames (tests/data/pick/box_x_marks_frames.npz,
+# measured with the pc's grasp.observe): box face 0.38 m ahead, 13 cm wide, 17.5 cm high,
+# its bottom 2 cm under the pelvis, so the table top is at 0.77 m. Red, with black X marks
+# near the four corners of the face toward the robot (profile red_box_black_x). The box is
+# free: it can be pushed, lifted and knocked off; a reset (Viewer panel, a fall) puts it back.
+#
+#   y  ^        +-------------+  table 0.7 x 1.2 m, top 0.77 m, near edge x 0.30
+#      |  (0,0) |  [box]      |  box 0.10 deep, 0.13 wide, 0.175 high, 0.5 kg
+#      +--> x   +-------------+
+#             x=0.30        x=1.00
+floor: [[0.45, 0.36, 0.27], [0.36, 0.28, 0.2]]
+obstacles:
+  - {name: table_top, pos: [0.65, 0.0, 0.75], size: [0.35, 0.6, 0.02], rgba: [0.85, 0.72, 0.52, 1], emission: 0.2}
+  - {name: table_leg_1, pos: [0.35, 0.55, 0.365], size: [0.03, 0.03, 0.365], rgba: [0.5, 0.4, 0.3, 1]}
+  - {name: table_leg_2, pos: [0.35, -0.55, 0.365], size: [0.03, 0.03, 0.365], rgba: [0.5, 0.4, 0.3, 1]}
+  - {name: table_leg_3, pos: [0.95, 0.55, 0.365], size: [0.03, 0.03, 0.365], rgba: [0.5, 0.4, 0.3, 1]}
+  - {name: table_leg_4, pos: [0.95, -0.55, 0.365], size: [0.03, 0.03, 0.365], rgba: [0.5, 0.4, 0.3, 1]}
+bodies:
+  - name: pick_box
+    pos: [0.43, 0.0, 0.8575]
+    size: [0.05, 0.065, 0.0875]
+    mass: 0.5
+    rgba: [0.9, 0.05, 0.05, 1]
+    marks: {face: "-x", size_m: 0.016, stroke_m: 0.003, inset_m: 0.01}

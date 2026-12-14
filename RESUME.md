@@ -8,6 +8,16 @@ the plan.
 
 ---
 
+# Session 8: the pc's box pick in the sim (branch sim/feat-pick-place, worktree ~/skillMonitor-sim-pick, 2026-12-14)
+Plan, highest risk first; one commit each:
+- M1 DONE: `maps/pick.yaml` (table + free X-marked box) and `make_scene.add_body`; the pc's detector finds it offline.
+- M2: depth on the real topic (`/camera/aligned_depth_to_color/image_raw`, 16UC1 mm).
+- M3: `rt/lowstate` + `rt/arm_sdk` served by the sim, so the real arm_server drives the arms (weight blend in policy_node).
+- M4: arm gains vs touch_close; standing with the arms out and the box held.
+- M5: config (`camera: g1_head`, hand model) in the console's writable local/, then the pick end to end in an isolated stack.
+
+---
+
 # Session 7: the monitor on a walking MuJoCo G1, all in docker (2026-12-09)
 
 Branch `sim/feat-mujoco-g1-loco` (worktree `~/skillMonitor-sim`), `sim/mujoco_g1/`.
