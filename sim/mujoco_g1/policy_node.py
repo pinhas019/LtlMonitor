@@ -19,6 +19,7 @@ import yaml
 
 from loco_service import LocoState, serve
 import arm_sdk
+from make_scene import ARM_POSE  # arms down at the sides; also the stand keyframe's (3/3 walks)
 from walk_policy import LEG_DEFAULT, LEG_JOINTS, POLICY_DT, WalkPolicy, gravity_in_body, upright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,10 +27,6 @@ RESET_SERVICE = "/mujoco_ros2_control_node/reset_world"
 READY_FILE = "/tmp/g1_policy_walking"
 READY_AFTER_TICKS = 100  # 2 s at 50 Hz
 STAND_Z = 0.793          # the stand keyframe's base height (make_scene.py), identity orientation
-# Arms down at the sides, as the real G1 walks (Unitree's arm pose). At 0 the elbows sit
-# at 90 deg, forearms forward: the "handshake" look. Walks as well (3/3 offline runs).
-ARM_POSE = {f"{s}_{j}_joint": v for s, sign in (("left", 1), ("right", -1))
-            for j, v in (("shoulder_pitch", 0.3), ("shoulder_roll", 0.25 * sign), ("elbow", 0.97))}
 
 
 class PoseHold:
