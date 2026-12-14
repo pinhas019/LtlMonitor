@@ -19,6 +19,7 @@ flowchart TB
   subgraph G1["«container» g1 (the robot)"]
     AG["«component» robot agent<br/>sim mode"]
     LS["«component» loco_server.py"]
+    ARM["«component» arm_server.py<br/>arm row (on demand)"]
     WD["«component» agx_watchdog.py"]
     T265["«sim» t265_odom.py<br/>bridge row"]
     MID["«sim» mid360.py<br/>lidar row (driver of the<br/>MuJoCo lidar plugin)"]
@@ -26,7 +27,7 @@ flowchart TB
   subgraph SIMC["«container» sim + policy"]
     MJ["«sim» MuJoCo<br/>mujoco_ros2_control"]
     CAM["«sim» CameraPlugin<br/>head D435i"]
-    POL["«sim» policy_node<br/>motion.pt + loco DDS service"]
+    POL["«sim» policy_node<br/>motion.pt + loco DDS service<br/>+ rt/arm_sdk, rt/lowstate (arm_sdk.py)"]
   end
 
   CON -->|"WSS 127.0.0.1:8904<br/>token + cert pin"| AG
@@ -34,7 +35,7 @@ flowchart TB
   SHIM --> APP & CTL & MOV & HB & ORC
   APP --> GRID & PM
   APP -.->|"Setup: livox lidar"| LIN
-  AG --> LS & WD & T265 & MID
+  AG --> LS & WD & T265 & MID & ARM
   CAM -->|"/camera/.../image_raw"| GRID
   MID -->|"/livox/lidar"| LIN
   GRID -->|"/depth_anything/points"| PM
@@ -45,6 +46,9 @@ flowchart TB
   CTL -->|"/cmd_vel"| MOV
   MOV -->|"UDP 8899"| LS
   LS -->|"Unitree DDS loco<br/>domain 0, lo"| POL
+  ORC -->|"UDP arm port<br/>q14 + weight"| ARM
+  ARM <-->|"rt/arm_sdk, rt/lowstate<br/>domain 0, lo"| POL
+  CAM -->|"color + aligned depth<br/>(pick, g1_head)"| ORC
   HB -->|"/agx/heartbeat"| WD
   POL -->|"joint targets"| MJ
   MJ -->|"/odom, /joint_states"| POL & T265
