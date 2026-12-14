@@ -1,0 +1,7 @@
+# Pick scene (maps/pick.yaml) at start: the pc's X-marked box on a table in front of the
+# robot, Inspire hands. Add `-f docker-compose.pick.yml` (instead of the maze overlay), or
+# choose "pick" in the Viewer panel. README "Pick and place".
+services:
+  sim:
+    environment:
+      G1_URDF: /opt/g1/pick.urdf

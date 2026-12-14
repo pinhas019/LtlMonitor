@@ -60,7 +60,8 @@ def test_seeding_writes_once_and_pins_the_cert(tmp_path, monkeypatch):
     (cdir / "system.yaml").write_text(yaml.safe_dump(CFG), encoding="utf-8")
     (cdir / "pc" / "path_manager.yaml").write_text(yaml.safe_dump({"path_manager": {"planner": "cf_dwa_move", "x": 1}}), encoding="utf-8")
     ov = tmp_path / "ov.yaml"
-    ov.write_text(yaml.safe_dump({"path_manager": {"planner": "astar"}}), encoding="utf-8")
+    (cdir / "pc" / "pick_place.yaml").write_text(yaml.safe_dump({"pick_place": {"camera": "none", "hand_model": "inspire"}}))
+    ov.write_text(yaml.safe_dump({"path_manager": {"planner": "astar"}, "pick_place": {"camera": "g1_head"}}))
 
     def fake_openssl(argv, **kw):
         crt = argv[argv.index("-out") + 1]
@@ -76,7 +77,9 @@ def test_seeding_writes_once_and_pins_the_cert(tmp_path, monkeypatch):
     assert pc["pc"]["agent"]["token"] == rb["robot"]["agent"]["token"] and pc["pc"]["agent"]["cert_sha256"] == "ab" * 32
     pm = yaml.safe_load((tmp_path / "pc" / "path_manager.yaml").read_text(encoding="utf-8"))["path_manager"]
     assert pm == {"planner": "astar", "x": 1}
-    assert (tmp_path / "pc" / "gridmap_traversability.yaml").read_text(encoding="utf-8") == 'b: "/workspaces/TRAV/x.py"  # keep\n'
+    pp = yaml.safe_load((tmp_path / "pc" / "pick_place.yaml").read_text())["pick_place"]
+    assert pp == {"camera": "g1_head", "hand_model": "inspire"}      # the pick sees; the rest is the release's
+    assert (tmp_path / "pc" / "gridmap_traversability.yaml").read_text() == 'b: "/workspaces/TRAV/x.py"  # keep\n'
     assert pc["hosts"] == rb["hosts"]   # same block: the config push's digest matches
     (tmp_path / "pc" / "path_manager.yaml").write_text("tuned", encoding="utf-8")   # the host's tuning wins
     S.main(str(cdir), str(ov), str(tmp_path / "robot"), str(tmp_path / "pc"), run=fake_openssl)

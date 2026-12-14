@@ -7,3 +7,9 @@ path_manager:
   preferred_planner: "astar"
   active_planners: ["astar"]
   recovery_mode: "legacy"
+
+# The pc's host-tuned pick_place.yaml: the box pick sees through the G1 head camera, as on a
+# pc where the pick is enabled (the release ships `camera: none`; its comment says to change
+# exactly this line in local/pick_place.yaml). The sim's head camera is always on anyway.
+pick_place:
+  camera: g1_head
