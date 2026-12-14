@@ -5,8 +5,9 @@
                              image, every host link on loopback (iface lo)
   <robot_local>/tls/         agent.crt + agent.key: a throwaway self-signed sim cert
   <pc_local>/local.yaml      the same loopback links, pc.agent {token, cert_sha256}
-  <pc_local>/path_manager.yaml  the pc's host-tuned copy: the release's file with the
-                             sim's differences (nav/console_overlay.yaml) on top
+  <pc_local>/<name>.yaml     for every top-level key of nav/console_overlay.yaml
+                             (path_manager, pick_place): the pc's host-tuned copy, the
+                             release's file with the sim's differences on top
   <pc_local>/<other>.yaml    every other config/pc file holding @{key} references, with
                              them expanded (as earlier releases seeded the real pc's)
 
@@ -112,6 +113,8 @@ def main(cdir, overlay, robot_local, pc_local, run=subprocess.run):
     pl = os.path.join(pc_local, "local.yaml")
     write_once(pl, pc_yaml(cfg, token, cert_pin(crt)))
     get = path_getter(cdir)
+    with open(overlay) as f:
+        sim = yaml.safe_load(f) or {}       # file stem -> that file's section, the sim's changes
     for name in sorted(os.listdir(os.path.join(cdir, "pc"))):
         src = os.path.join(cdir, "pc", name)
         dst = os.path.join(pc_local, name)
@@ -119,11 +122,11 @@ def main(cdir, overlay, robot_local, pc_local, run=subprocess.run):
             continue
         with open(src, encoding="utf-8") as f:
             text = f.read()
-        if name == "path_manager.yaml":
-            pm = yaml.safe_load(expand_refs(text, get))
-            with open(overlay, encoding="utf-8") as f:
-                pm["path_manager"].update((yaml.safe_load(f) or {}).get("path_manager", {}))
-            write_once(dst, pm)
+        stem = name[:-len(".yaml")]
+        if stem in sim:
+            data = yaml.safe_load(expand_refs(text, get))
+            data[stem].update(sim[stem])
+            write_once(dst, data)
         elif "@{" in text:
             with open(dst + ".new", "w", encoding="utf-8") as f:
                 f.write(expand_refs(text, get))

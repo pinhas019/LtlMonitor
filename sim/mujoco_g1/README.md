@@ -76,6 +76,20 @@ policy: ready`.
   (wall, maze, rooms) and **Load map** to switch (the robot resets on the new map).
 - In the MuJoCo window press `3` to show/hide the robot's own geometry group.
 
+**Pick and place** (the pc's box pick, `pick_place`, on the live code):
+- Start on the pick map: in `C`, use `-f docker-compose.pick.yml` instead of
+  `-f docker-compose.maze.yml` (or choose **pick** in the Viewer panel and **Load map**).
+  The robot stands in front of a table with the pc's red box, black X marks on its face.
+- The console's `local/pick_place.yaml` is seeded with `camera: g1_head` (the release ships
+  `none`, so no pick sees anything). It is seeded once: on a `var/` from before this, delete
+  `var/g1console/pc/pick_place.yaml` and restart to re-seed.
+- Start a pick from the nav app's **Pick & place** tab (or a `grasp_here` recipe): the
+  console turns the **arm** row on (the release's `arm_server`, which the sim answers on
+  `rt/arm_sdk`), the skill looks, plans (CPU; there is no GPU planner image), takes the
+  arms, closes both hands until they touch the box, lifts and holds. `place_here` puts it down.
+- Checked without the console (the pc's `BoxPickSkill` + the real `arm_server`, isolated
+  stack): held 3/3. Not yet run from the app's tab.
+
 **7. Stop:** `docker compose $C down` (closing the MuJoCo window only stops the sim).
 **Restart everything:** `docker compose $C up -d --force-recreate sim policy g1 console panel`.
 
@@ -100,6 +114,7 @@ Nothing reaches a real robot: every address is loopback. Details: [docs/system.m
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
 | `arm_sdk.py` | `ArmSdk`: the firmware's arm handover for the release's `arm_server.py`: `rt/lowstate` out (29 motors, IMU), `rt/arm_sdk` in, upper-body targets blended by `motor_cmd[29].q`; on the loco service's DDS domain |
 | `loco_service.py` | `LocoState`: every loco api the live robot code calls (GET 7001-7005, SET 7101-7105 and 7107 speed mode), the FSM (0 zero, 1 damp, 4 lock, 500 normal, 801 run; velocity only in 500/801/802) and the 1 s dead-man; `serve()` refuses any iface but `lo` (domain 0 on lo: console mode) |
+| `docker-compose.pick.yml`, `maps/pick.yaml` | the pick scene: table, the pc's X-marked box (free body, handles), Inspire hands |
 | `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
 | `monitor/host.yaml` | monitor host config: the robot's own bindings (= config `pc/skill_monitor.yaml`) |

@@ -88,6 +88,11 @@ seeing topics with no data.
     release's arm_server: look -> plan -> take -> approach -> both hands touch (4.4 / 4.5 cm
     into a 4.0 cm close) -> lift -> held; the camera shows the box off the table; the robot
     stands throughout.
+    In console mode the pc's `local/pick_place.yaml` is seeded with `camera: g1_head`
+    (`nav/console_overlay.yaml`, applied by `g1agent/seed_local.py` to every config file
+    whose stem is a key of the overlay); everything else is the release's (hand_model
+    inspire, planner curobo, which falls back to the CPU here). `docker-compose.pick.yml`
+    starts on the map.
 
 Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
 `ros/map_selector.py`); the container and every other service stay up. The policy resets
