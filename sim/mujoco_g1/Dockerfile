@@ -106,7 +106,7 @@ ENV PYTHONPATH=/opt/unitree_sdk2_python
 
 FROM pydeps AS policy
 COPY --from=assets /opt/g1 /opt/g1
-COPY walk_policy.py loco_service.py policy_node.py check_walk.py make_scene.py test_*.py /app/
+COPY walk_policy.py loco_service.py arm_sdk.py policy_node.py check_walk.py make_scene.py test_*.py /app/
 COPY ros /app/ros
 WORKDIR /app
 # The scene + policy must walk before this image exists.

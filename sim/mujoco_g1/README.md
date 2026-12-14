@@ -98,6 +98,7 @@ Nothing reaches a real robot: every address is loopback. Details: [docs/system.m
 | `check_walk.py` | runs at policy-image build and fails the build unless the robot stands 10 s and walks ≥ 1 m in 5 s |
 | `walk_policy.py` | the policy, with no ROS dependency |
 | `policy_node.py` | ROS node plus the DDS `loco` service; refuses ROS domain 0 or a non-localhost graph |
+| `arm_sdk.py` | `ArmSdk`: the firmware's arm handover for the release's `arm_server.py`: `rt/lowstate` out (29 motors, IMU), `rt/arm_sdk` in, upper-body targets blended by `motor_cmd[29].q`; on the loco service's DDS domain |
 | `loco_service.py` | `LocoState`: every loco api the live robot code calls (GET 7001-7005, SET 7101-7105 and 7107 speed mode), the FSM (0 zero, 1 damp, 4 lock, 500 normal, 801 run; velocity only in 500/801/802) and the 1 s dead-man; `serve()` refuses any iface but `lo` (domain 0 on lo: console mode) |
 | `docker-compose.view.yml` | overlay that opens the MuJoCo viewer on the host's X display |
 | `ros/` | `sim.launch.py` (`SIM_HEADLESS`), `controllers.yaml` (500 Hz, forward position controller), `plugins.yaml` |
@@ -149,7 +150,7 @@ is real, what is swapped:
 | lidar | the sim's MID-360 (MuJoCo lidar plugin + `ros/mid360.py`), `/livox/lidar` as the real driver; app Setup -> "livox lidar" plans on it |
 | watchdog | the live `agx_watchdog.py`, armed by the heartbeat row |
 | config | `var/g1console/{robot,pc}/local.yaml` (`seed_local.py`): every host link 127.0.0.1, a sim-only cert, pin and token; pc copies with `@{key}` paths expanded; `path_manager.yaml` = the release's + `nav/console_overlay.yaml` (A*, legacy recovery) |
-| expected failures | `pick_planner` rc 3 (no `trav:curobo`), the head (no servo on this G1), `arm`/`utlidar`/`slam`/`rf_pub` (not in the sim) |
+| expected failures | `pick_planner` rc 3 (no `trav:curobo`), the head (no servo on this G1), `utlidar`/`slam`/`rf_pub` (not in the sim); `arm` runs (the sim answers `rt/arm_sdk`, `arm_sdk.py`) |
 
 Nothing can reach the lab: every address is loopback and the shim refuses any other
 address in a payload. Do not combine with `docker-compose.nav.yml` / `operator.yml`
