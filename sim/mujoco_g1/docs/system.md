@@ -93,6 +93,23 @@ seeing topics with no data.
     whose stem is a key of the overlay); everything else is the release's (hand_model
     inspire, planner curobo, which falls back to the CPU here). `docker-compose.pick.yml`
     starts on the map.
+    **Place, checked (2026-12-14):** after a hold, `start("place")` walked the path back:
+    `placed`, arms handed back, the box upright on the table. Lift measured with the pc's
+    `grasp.observe` on the held frame: the box's bottom rose from -0.022 to +0.049 m (7.1 cm).
+    **Limits of the pick in the sim:**
+    - Checked at the skill level only (the pc's `BoxPickSkill` + the release's arm_server,
+      the orchestrator's carry stream stood in by the probe). Not yet from the app's Pick &
+      place tab through the console (FSM check over the agent, the curobo -> CPU fallback,
+      the orchestrator's stall_s), nor with the g1 image's sim agent change.
+    - The handles are the planner's `flange_*` numbers, not a measurement of the real box.
+    - The Inspire hands are the planner's three boxes per hand, fingers open; their mass is
+      the rubber hand's. The palms track 1.8 cm above plan at the approach (the pick's sag
+      correction meets a lighter hand), and the free-air lag reached 8.1 mm against the 8 mm
+      contact threshold in one run: a thin margin.
+    - The head camera never sees the robot (group 3): on the robot the hands can hide marks.
+    - The arm gains (60/1.5) and the arms-down keyframe apply to every map. A 3-minute blind
+      walk on the maze: 1 fall in 2 runs with them (turning beside a wall), 0 in 1 run
+      before; late ticks 1 and 0. Too few runs to call it either way.
 
 Loading a map restarts only the sim process inside its container (`ros/sim_loop.sh`,
 `ros/map_selector.py`); the container and every other service stay up. The policy resets

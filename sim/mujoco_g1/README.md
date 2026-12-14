@@ -88,7 +88,8 @@ policy: ready`.
   `rt/arm_sdk`), the skill looks, plans (CPU; there is no GPU planner image), takes the
   arms, closes both hands until they touch the box, lifts and holds. `place_here` puts it down.
 - Checked without the console (the pc's `BoxPickSkill` + the real `arm_server`, isolated
-  stack): held 3/3. Not yet run from the app's tab.
+  stack): pick held 5/5, lift 7.1 cm, place put it back upright. Not yet run from the app's
+  tab. Limits: docs/system.md, the pick map.
 
 **7. Stop:** `docker compose $C down` (closing the MuJoCo window only stops the sim).
 **Restart everything:** `docker compose $C up -d --force-recreate sim policy g1 console panel`.
