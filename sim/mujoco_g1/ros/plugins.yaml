@@ -10,7 +10,10 @@
           frame_name: camera_color_optical_frame
           info_topic: /camera/color/camera_info   # the real head camera's names
           image_topic: /camera/color/image_raw    # -> the pc's Depth Anything (depth service)
-          depth_topic: /sim/camera/depth          # 32FC1 m, ground truth only
+          # 32FC1 metres (the pc's cameras.py takes it as it takes the D435i's 16UC1 mm), aligned
+          # to colour by construction: one render. The pick reads it (cameras.g1_head.depth_topic).
+          # ponytail: no D435i depth noise or holes; add them here if the pick proves too easy.
+          depth_topic: /camera/aligned_depth_to_color/image_raw
       lidar:                          # the MID-360 engine plugin's scans (make_scene.py sim_xml)
         type: "mujoco_ros2_control_plugins/Mujoco3dLidarPlugin"
         mid360:                       # = the MJCF sensor's name

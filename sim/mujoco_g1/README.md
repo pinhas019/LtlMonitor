@@ -244,7 +244,7 @@ then press AUTO in the console; MANUAL and the green stick (or WASD) drive by ha
   `run_gridmap_and_traversability.py` unchanged (raw mode, remote-camera topic input,
   Depth Anything V2 metric hypersim vits, weights sha256-checked at build) ->
   `/depth_anything/points`, `color_image`, `depth_colormap`: the nav GUI's panels and
-  the navigator's cloud. The render's own depth is `/sim/camera/depth`, ground truth only.
+  the navigator's cloud. The render's own depth is the D435i's `/camera/aligned_depth_to_color/image_raw` (32FC1 m, no sensor noise): the box pick reads it, navigation does not.
   Measured 2026-12-10, CPU only (no GPU in docker here): camera 2.6 Hz, Depth Anything
   1.3 s a frame (cloud 0.7 Hz) on 4 pinned cores (`DEPTH_CPUS`, `DEPTH_THREADS`); the
   real Thor GPU does ~12 Hz. The GUI's Traversability tab (SAM-TP/GENIE) stays off.

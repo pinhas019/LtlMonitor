@@ -148,6 +148,7 @@ Its guards:
 | sensor | topic | model | from |
 |---|---|---|---|
 | head RGB (D435i) | `/camera/camera/color/image_raw` | MuJoCo render, 640×480, fovy 55° | `make_scene.py` `CAMERA` |
+| head depth (D435i, aligned) | `/camera/aligned_depth_to_color/image_raw` | the same render's depth, 32FC1 m, aligned by construction, no noise or holes (the real one is 16UC1 mm; the pc reads both); the box pick's depth | sim (`plugins.yaml`) |
 | depth | `/depth_anything/*` | the release's Depth Anything V2 (metric, ViT-S) on the RGB, as on the robot | app row |
 | odometry (T265) | `/t265/odom/sample` | the sim's pelvis pose with scale error, yaw drift and noise | agent `bridge` row |
 | MID-360 | `/livox/lidar` | MuJoCo engine plugin: 360 × 56 = 20 160 rays per scan at 10 Hz, FOV 360° × −7…+52°, 0.1–40 m, a regular grid (the real one is a non-repetitive rosette); the row adds 2 cm range noise and intensity | sim (plugin) + agent `lidar` row (driver) |
