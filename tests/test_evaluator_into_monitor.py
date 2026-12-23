@@ -46,7 +46,8 @@ class Rig:
 
     def __init__(self):
         self.t = [100.0]
-        adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: self.t[0])
+        adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: self.t[0],
+                                     bindings=ev_t.host_bindings())
         self.ev = GenericClientNode(adapter, api_url="http://127.0.0.1:0/unused",
                                     model="none")
         self.ev.query_queue = ev_t._Capture()

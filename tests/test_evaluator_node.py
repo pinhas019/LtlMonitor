@@ -38,14 +38,17 @@ from skill_monitor.core import adapter_spec, api                            # no
 LEGACY_ADAPTER = evaluator_node._LEGACY_ADAPTER
 
 
+def host_bindings(descriptor="real_g1"):
+    """A slot-only descriptor (real_g1) bound the way a host binds it, to test topics."""
+    slots = [x.id for x in adapter_spec.load(descriptor).sources if x.topic is None]
+    return {sid: {"topic": f"/test/{sid}"} for sid in slots} or None
+
+
 def a_node(descriptor="real_g1"):
     """The evaluator over a shipped descriptor. `api_url` is never called: the G1 spec
     is rule-based, so no atomic proposition is ever queued for a model."""
-    # A slot-only descriptor (real_g1) is bound the way a host binds it, to test topics.
-    slots = [x.id for x in adapter_spec.load(descriptor).sources if x.topic is None]
     return GenericClientNode(
-        DeclarativeAdapter(descriptor=descriptor,
-                           bindings={sid: {"topic": f"/test/{sid}"} for sid in slots} or None),
+        DeclarativeAdapter(descriptor=descriptor, bindings=host_bindings(descriptor)),
         api_url="http://127.0.0.1:0/unused", model="none")
 
 
@@ -276,7 +279,8 @@ def test_an_idle_evaluator_publishes_no_observation():
 
 def test_samples_are_counted_per_source_and_reset_by_the_tick():
     t = [10.0]
-    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0])
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0],
+                                 bindings=host_bindings())
     status = next(s for s in adapter.spec.sources if s.id == "status")
     for _ in range(3):
         adapter._on_message(status, String(data='{"x": 1}'))
@@ -294,7 +298,8 @@ def test_refreshed_is_the_sources_freshness_not_this_ticks_arrivals():
     one empty tick window must not flip it: only `max_age_s` without a decoded message
     does. An untracked (event-driven) source is refreshed once it has been heard."""
     t = [10.0]
-    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0])
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0],
+                                 bindings=host_bindings())
     src = {s.id: s for s in adapter.spec.sources}
     adapter._on_message(src["status"], String(data='{"x": 1}'))
     adapter._on_message(src["goal"], {"pose": {}})
@@ -313,7 +318,8 @@ def test_refreshed_is_the_sources_freshness_not_this_ticks_arrivals():
 def test_malformed_json_counts_as_dropped_and_still_refreshes_the_age():
     """A publisher sending garbage is live-and-useless, which must not read like silent."""
     t = [10.0]
-    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0])
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0],
+                                 bindings=host_bindings())
     status = next(s for s in adapter.spec.sources if s.id == "status")
     t[0] = 15.0
     assert adapter.data_health()["status"]["age_s"] == 5.0
