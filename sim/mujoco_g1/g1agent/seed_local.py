@@ -113,7 +113,7 @@ def main(cdir, overlay, robot_local, pc_local, run=subprocess.run):
     pl = os.path.join(pc_local, "local.yaml")
     write_once(pl, pc_yaml(cfg, token, cert_pin(crt)))
     get = path_getter(cdir)
-    with open(overlay) as f:
+    with open(overlay, encoding="utf-8") as f:
         sim = yaml.safe_load(f) or {}       # file stem -> that file's section, the sim's changes
     for name in sorted(os.listdir(os.path.join(cdir, "pc"))):
         src = os.path.join(cdir, "pc", name)
