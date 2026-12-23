@@ -30,13 +30,14 @@ below are as of this entry.
   `e607ff4`.
 - `paper/ral-draft` pushed (CI green), no PR. It now sits behind `dev`.
 - Local `dev` reset to `origin/dev`; it held only pre-rebase copies.
-- **Open, needs a decision:**
-  - **#44** (`backend/feat-evaluator-tick`) conflicts with `dev` in `declarative.py`,
-    `evaluator_node.py` and `test_adapter_spec.py`. `dev` fixed the same never-ticked
-    bug another way: its evaluator timer calls `adapter.tick()` at the descriptor's
-    `tick_hz`. #44 drives it from the clock's `/monitor/tick` and adds `data_health`.
-    Pick one design before rebasing.
-  - **#45** (`deploy/feat-robot-recorder`) is stacked on #44 and waits for it.
+- **#44's `data_health`, on `dev`'s timer** (operator's call: keep the timer, take
+  `data_health`; branch `backend/feat-data-health`). The evaluator now publishes
+  `api.OBSERVATION`, numbered by the clock's `seq` (its timer still drives everything),
+  with per-source `data_health` and `unknown_aps`. Details and what was left out (bounded
+  LLM queue among them) in `docs/packages/P3-evaluator.md` "Status". #44 is superseded;
+  #45 (`deploy/feat-robot-recorder`) is stacked on #44 and needs rebasing onto `dev`.
+- The verdict-topic import (#47) was checked by the suite, not by running either compose
+  harness: re-run them with the Session 7 harness item below.
 - Still open from earlier sessions:
   - promote `dev` -> `main` with a version bump (`main` is at the 27 Aug promotion)
   - Session 6's `TODO(ask)` items
