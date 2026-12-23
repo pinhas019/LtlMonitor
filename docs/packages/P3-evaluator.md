@@ -3,7 +3,8 @@
 ## Purpose
 
 The only service that knows an embodiment exists. It subscribes the robot's native topics
-event-driven, advances on the clock's pulse, and publishes what the monitor consumed. Every
+event-driven, evaluates on its own timer at the descriptor's `tick_hz`, numbers each
+observation with the clock's pulse, and publishes what the monitor consumed. Every
 embodiment-specific fact stops here, which is what makes the monitor hardware-agnostic
 rather than merely claiming to be.
 
@@ -17,7 +18,7 @@ flowchart LR
   MON["monitor"]
   FE["frontend"]
   SENS --> EVAL
-  CLK -- "/monitor/tick" --> EVAL
+  CLK -- "/monitor/tick (seq only)" --> EVAL
   EVAL -- "/monitor/observation" --> MON
   EVAL -- "/monitor/adapter (latched)" --> MON
   EVAL -- "/monitor/observation" --> FE
@@ -131,15 +132,22 @@ Landed, differently from the design above in one respect: **the evaluator's own 
 (at the descriptor's `tick_hz`) closes the window and evaluates, every tick, idle or not.
 The clock's `/monitor/tick` does not drive it; the evaluator subscribes only to **number**
 its observations with the clock's `seq` and `t` (`clock: "external"`). The monitor admits
-an observation by seq against the clock's, and a clock runs in every compose file, so a
-private count would be refused. With no clock heard it numbers them itself
+an observation by seq against the clock's, and a clock runs in `deploy/docker-compose.{robot,
+server,episode,dev}.yml` and `sim/docker-compose.sim.yml`, so a private count would be
+refused (`sim/mujoco_g1` runs none: there the evaluator numbers its own). With no clock heard it numbers them itself
 (`clock: "internal"`). One `api.OBSERVATION` per clock tick (the timer may run faster);
 the legacy `/ltl/evaluations` dict still goes out every timer tick, unchanged.
 
 - Done: `api.OBSERVATION` published with `seq`, `t`, `clock`, `unknown_aps` (an AP no rule
   or model decided is unknown there and still False on the legacy wire), and per-source
   `data_health` for **every** declared source, tracked or not. `dropped` counts JSON
-  decode failures only. Tests: `tests/test_evaluator_node.py`.
+  decode failures only. `refreshed` is per-source freshness (tracked: a decoded message
+  within `max_age_s`; untracked: heard once), because the monitor grades failure modes
+  over a `refreshed: false` source below HALT. Tests: `tests/test_evaluator_node.py`,
+  and `tests/test_evaluator_into_monitor.py` with the monitor in the same process.
+- The monitor's heartbeat re-admits the legacy wire when no clock pulse has arrived for
+  `_LEGACY_READMIT_TICKS` clock periods: the envelope is numbered by the clock, so a
+  dead clock stops it, and the pulse-counted re-admission never fires without pulses.
 - Not done: the bounded LLM queue, per-source `max_age_s` freshness, deleting the
   hand-written adapters. The design of PR #44 (pulse-driven, free-running fallback) was
   set aside for the timer by the operator.

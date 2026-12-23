@@ -107,8 +107,8 @@ class GenericClientNode(Node):
         #
         # This node's own timer drives evaluation (below); the clock's pulse only NUMBERS
         # it. The monitor admits an observation by seq against the clock's seq, so a
-        # private counter would be refused whenever a clock runs -- and one runs in every
-        # deployment. With no clock on the graph (a dev host, `--mock`) the observation
+        # private counter would be refused whenever a clock runs (every deploy/ compose
+        # file has one). With no clock on the graph (a dev host, `--mock`) the observation
         # carries this process's own count and says `clock: "internal"`.
         self.obs_pub = self.create_publisher(String, api.OBSERVATION, 10)
         self.create_subscription(String, api.TICK, self.tick_callback, 10)
@@ -158,9 +158,9 @@ class GenericClientNode(Node):
         self.raw_echo_pub = self.create_publisher(String, api.RAW_ECHO, 10)
         self.create_subscription(
             String, api.RAW_ECHO_REQUEST, self.raw_echo_request_callback, 10)
-        #: Echoes published since this process started. NOT the clock's `seq`: this node
-        #: does not consume api.TICK yet (P3's tick migration is what gives it one), so
-        #: the envelope carries the only sequence it honestly has. `step` is null for
+        #: Echoes published since this process started. NOT the clock's `seq`: an echo
+        #: is not a tick's observation, and the clock is heard only to number those
+        #: (see `tick_callback`), so the envelope carries its own count. `step` is null for
         #: the same reason -- the evaluator tracks no episode.
         self._raw_echo_seq = 0
 

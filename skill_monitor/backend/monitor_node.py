@@ -37,6 +37,7 @@ import json
 import keyword
 import os
 import sys
+import time
 from pathlib import Path
 
 import rclpy
@@ -765,6 +766,11 @@ class LtlMonitorNode(Node):
         #: True while the demotion above is suspended because the envelope wire went
         #: quiet for `_LEGACY_READMIT_TICKS` clock pulses. Cleared by the next envelope.
         self._legacy_readmitted = False
+        #: Wall time of the last valid pulse, for when pulses themselves stop. The
+        #: re-admission above counts pulses, so a dead clock never triggers it and the
+        #: monitor would step on neither wire. Injected so tests can drive time.
+        self._now = time.monotonic
+        self._last_pulse_at: float | None = None
 
         # The manifest is the whole spec, latched: a GUI or any other client that
         # connects mid-mission gets it immediately instead of having to find the file
@@ -962,6 +968,7 @@ class LtlMonitorNode(Node):
             self.get_logger().warn(f"Malformed tick, ignoring: {problems}")
             return
         self._clock_seen = True
+        self._last_pulse_at = self._now()
         self.clock_seq = tick["seq"]
         self.clock_t = float(tick["t"])
         if tick["tick_hz"] > 0:
@@ -1964,7 +1971,29 @@ class LtlMonitorNode(Node):
         """
         if self.check_formulas_file_changed():
             self.reload_specs()
+        self._readmit_legacy_if_the_clock_died()
         self.publish_legacy_state()
+
+    def _readmit_legacy_if_the_clock_died(self) -> None:
+        """The pulse-counted re-admission, for the case it cannot see: no pulses at all.
+
+        An evaluator numbers its envelopes with the clock's seq, so when the clock dies
+        the envelopes stop too, and the legacy copy is still demoted. Same threshold as
+        the pulse rule, measured in the clock's own periods of wall time. Re-admitting
+        only restores what this monitor did before the envelope existed; the next
+        envelope demotes the legacy wire again.
+        """
+        if (not self._envelope_seen or self._legacy_readmitted
+                or self._last_pulse_at is None or not self.tick_hz):
+            return
+        quiet_s = self._now() - self._last_pulse_at
+        if quiet_s < _LEGACY_READMIT_TICKS / self.tick_hz:
+            return
+        self._legacy_readmitted = True
+        self.get_logger().warn(
+            f"No clock pulse for {quiet_s:.1f} s and {api.OBSERVATION} is quiet; letting "
+            f"the legacy wire step again until an envelope returns."
+        )
 
     def _legacy_failure_modes(self, verdict: dict) -> list[dict]:
         """`/ltl/state_description`'s `named_failure_modes`, graded exactly as the
