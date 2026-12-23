@@ -138,13 +138,13 @@ where nothing arrived.
 
 | field | notes |
 |---|---|
-| `clock` | `external` when driven by `/monitor/tick`, `internal` when free-running — a recorded run must never be ambiguous about which drove it |
+| `clock` | `external` when `seq`/`t` are the clock's `/monitor/tick`, `internal` when the evaluator numbered it itself because no clock was heard — a recorded run must never be ambiguous about which. The evaluator's own timer evaluates either way; see [P3](packages/P3-evaluator.md#status-2026-12-23) |
 | `tick_membership` | `arrival` today; `stamp` once the robot stamps its messages |
 | `sensors` | the folded observation — every key the adapter's schema declares, always present |
 | `ap_values` | booleans only. **UNKNOWN never appears here** — see [clocking.md](clocking.md#three-valued-aps) |
 | `unknown_aps` | names of APs that could not be evaluated this tick |
 | `confidence` | fraction of `required` sources fresh, 0.0–1.0 |
-| `data_health` | per source. `refreshed` false with `samples_this_tick` 0 is the alert condition |
+| `data_health` | every declared source. `refreshed` is the source's freshness, not "a sample landed this tick": tracked sources need a decoded message within their `max_age_s`; untracked (event-driven) ones need only have been heard once. The monitor treats `refreshed: false` as stale and grades failure modes over it below HALT, which is why one tick's gap must not flip it. `samples_this_tick` 0 is the per-tick signal |
 
 `dropped` is non-zero when a bounded queue shed load. It is published rather than logged
 because a silent drop is indistinguishable from a sensor that stopped.

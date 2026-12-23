@@ -84,6 +84,9 @@ class DeclarativeAdapter(SensorAdapter):
         #: fraction of; `data_health` reports an age for every declared source, or an
         #: untracked one (real_g1's `goal`, which `dist_to_goal` comes from) has none.
         self._last_seen: dict = {}
+        #: Last message that DECODED, per source: what `refreshed` is judged on. A
+        #: source sending only garbage is live (age_s) but not refreshed.
+        self._last_good: dict = {}
         self._started = self._clock()
         #: Messages that arrived and never reached the observation, per source.
         #: ponytail: decode failures only -- the one drop this layer can see.
@@ -112,7 +115,7 @@ class DeclarativeAdapter(SensorAdapter):
             self._last_seen[src.id] = self._clock()
             return
         contribution = self.state.update(src.id, payload)
-        self._last_seen[src.id] = self._clock()
+        self._last_seen[src.id] = self._last_good[src.id] = self._clock()
         if src.tracked:
             self._fresh.stamp(src.id)
         # The one place a raw ROS message still exists: after this method returns it has
@@ -142,19 +145,32 @@ class DeclarativeAdapter(SensorAdapter):
         `rate_hz` is samples in that tick times the tick rate, so it is comparable with
         `expected_hz` beside it. Over one tick it is coarse by construction; the ratio
         carries the signal, not the absolute.
+
+        `refreshed` is NOT "a sample landed in this tick". The monitor reads
+        `refreshed: false` as a stale source and grades every failure mode over it
+        below HALT, so a 5 Hz camera on a 10 Hz tick would de-escalate a real fault on
+        every other tick. It is the source's own freshness instead:
+          - tracked: a message that decoded within the descriptor's `max_age_s`
+            (never heard counts as stale, as in `Freshness`);
+          - untracked: heard at least once. These are event-driven (a waypoint arrives
+            when it changes), so silence is not staleness; `age_s` still shows it.
         """
         now = self._clock()
         samples = self.state.samples_this_tick()
-        refreshed = self.state.refreshed_sources()
         health = {}
         for src in self.spec.sources:
             n = samples.get(src.id, 0)
+            good = self._last_good.get(src.id)
+            if src.tracked:
+                refreshed = good is not None and now - good <= src.max_age_s
+            else:
+                refreshed = good is not None
             health[src.id] = {
                 "rate_hz": n * self.spec.tick_hz,
                 "expected_hz": src.expected_hz,
                 "age_s": now - self._last_seen.get(src.id, self._started),
                 "samples_this_tick": n,
-                "refreshed": src.id in refreshed,
+                "refreshed": refreshed,
                 "dropped": self._dropped[src.id],
             }
         return health

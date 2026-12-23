@@ -1,7 +1,7 @@
 """What the evaluator announces about the robot, driven without a ROS graph.
 
-`backend/evaluator_node.py` is P3's and still on the legacy wire, so most of it is not
-pinned here. One thing is: **the adapter manifest goes out on both wires.**
+Two things are pinned: **the adapter manifest goes out on both wires**, and (at the end
+of the file) **api.OBSERVATION**: evaluated on this node's timer, numbered by the clock.
 
 That payload had subscribers on the new wire and no publisher. The monitor listens on
 `api.ADAPTER` and `/ltl/adapter` both, the gateway serves `api.ADAPTER` as a latched
@@ -230,7 +230,7 @@ def test_a_malformed_pulse_is_refused_rather_than_adopted():
 
 
 def test_every_declared_source_reports_its_health_on_the_observation():
-    """All six real_g1 sources, not the four `tracked` ones: `goal` is untracked and
+    """All six real_g1 sources, not the three `tracked` ones: `goal` is untracked and
     `dist_to_goal` comes from it."""
     node = armed()
     one_tick(node)
@@ -273,8 +273,9 @@ def test_an_idle_evaluator_publishes_no_observation():
 def test_samples_are_counted_per_source_and_reset_by_the_tick():
     t = [10.0]
     adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0])
+    status = next(s for s in adapter.spec.sources if s.id == "status")
     for _ in range(3):
-        adapter.state.update("status", {"x": 1})
+        adapter._on_message(status, String(data='{"x": 1}'))
     adapter.tick()
     h = adapter.data_health()
     assert (h["status"]["samples_this_tick"], h["status"]["refreshed"]) == (3, True)
@@ -282,6 +283,27 @@ def test_samples_are_counted_per_source_and_reset_by_the_tick():
     assert (h["odom"]["samples_this_tick"], h["odom"]["refreshed"]) == (0, False)
     adapter.tick()
     assert adapter.data_health()["status"]["samples_this_tick"] == 0
+
+
+def test_refreshed_is_the_sources_freshness_not_this_ticks_arrivals():
+    """The monitor grades failure modes over a `refreshed: false` source below HALT, so
+    one empty tick window must not flip it: only `max_age_s` without a decoded message
+    does. An untracked (event-driven) source is refreshed once it has been heard."""
+    t = [10.0]
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0])
+    src = {s.id: s for s in adapter.spec.sources}
+    adapter._on_message(src["status"], String(data='{"x": 1}'))
+    adapter._on_message(src["goal"], {"pose": {}})
+    adapter.tick()
+    adapter.tick()                                  # an empty window
+    t[0] += src["status"].max_age_s / 2
+    h = adapter.data_health()
+    assert (h["status"]["samples_this_tick"], h["status"]["refreshed"]) == (0, True)
+    t[0] += src["status"].max_age_s
+    assert adapter.data_health()["status"]["refreshed"] is False
+    assert adapter.data_health()["goal"]["refreshed"] is True, "event-driven silence is not staleness"
+    adapter._on_message(src["status"], String(data="{not json"))
+    assert adapter.data_health()["status"]["refreshed"] is False, "garbage refreshed it"
 
 
 def test_malformed_json_counts_as_dropped_and_still_refreshes_the_age():
