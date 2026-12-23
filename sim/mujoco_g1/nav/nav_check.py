@@ -26,6 +26,7 @@ from std_msgs.msg import String
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import fm, wait_for  # noqa: E402
+from skill_monitor.core.api import VERDICT  # noqa: E402
 
 RADIUS = float(os.environ.get("NAV_RADIUS", "1.5"))
 LAPS = int(os.environ.get("NAV_LAPS", "2"))
@@ -53,7 +54,7 @@ def main():
     rclpy.init()
     node = rclpy.create_node("g1_nav_check")
     verdicts, status, st = [], {}, {"turned": 0.0, "zmin": 9.9, "yaw": None}
-    node.create_subscription(String, "/monitor/verdict",
+    node.create_subscription(String, VERDICT,
                              lambda m: verdicts.append(json.loads(m.data)), 10)
     node.create_subscription(String, "/path_manager/status",
                              lambda m: status.update(json.loads(m.data)), 10)

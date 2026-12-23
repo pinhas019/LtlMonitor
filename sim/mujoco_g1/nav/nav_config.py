@@ -11,7 +11,7 @@ import yaml
 
 
 def section(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return (yaml.safe_load(f) or {}).get("path_manager", {}) or {}
 
 
@@ -27,5 +27,5 @@ def merged(pc_dir, *overlays):
 
 if __name__ == "__main__":
     pc_dir, *overlays, out = sys.argv[1:]
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         yaml.safe_dump({"path_manager": merged(pc_dir, *overlays)}, f, sort_keys=False)

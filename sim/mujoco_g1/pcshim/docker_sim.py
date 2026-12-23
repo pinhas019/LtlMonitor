@@ -101,7 +101,7 @@ def state_path(name):
 
 def load(name):
     try:
-        with open(state_path(name)) as f:
+        with open(state_path(name), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -110,7 +110,7 @@ def load(name):
 def save(name, rec):
     os.makedirs(STATE, exist_ok=True)
     tmp = state_path(name) + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rec, f)
     os.replace(tmp, state_path(name))
 
@@ -123,7 +123,7 @@ def alive(rec):
     except (ProcessLookupError, PermissionError):
         return False
     try:  # a zombie (exited, not reaped) is not running
-        with open(f"/proc/{rec['pid']}/stat") as f:
+        with open(f"/proc/{rec['pid']}/stat", encoding="utf-8") as f:
             return f.read().split(") ", 1)[1].split()[0] != "Z"
     except OSError:
         return False

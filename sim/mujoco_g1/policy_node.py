@@ -162,7 +162,7 @@ def ros_guard(env):
 
 
 def command_order(controllers_yaml):
-    with open(controllers_yaml) as f:
+    with open(controllers_yaml, encoding="utf-8") as f:
         return yaml.safe_load(f)["position_controller"]["ros__parameters"]["joints"]
 
 
@@ -346,7 +346,7 @@ def main():
                 renav.publish(String(data="sim-fall-reset"))
                 print("standing again after the reset; navigator origin re-snapped", flush=True)
                 return
-            open(READY_FILE, "w").close()  # compose healthcheck: standing under the policy
+            open(READY_FILE, "w", encoding="utf-8").close()  # compose healthcheck: standing under the policy
             print("standing 2 s under the policy: ready", flush=True)
 
     # depth 1: the newest state only. With depth 10 a loaded host left the policy working

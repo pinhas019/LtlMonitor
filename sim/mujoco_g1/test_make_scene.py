@@ -47,7 +47,7 @@ def test_the_mid360_site_is_the_pcs_mount_and_the_sim_loads_the_plugin():
     c, sn = math.cos(math.radians(2.3)), math.sin(math.radians(2.3))
     want = np.array([[c, 0, sn], [0, 1, 0], [-sn, 0, c]]) @ np.diag([1.0, -1.0, -1.0])  # Ry(2.3) Rx(180)
     assert np.allclose(r.reshape(3, 3), want, atol=1e-9)
-    sim = open("/opt/g1/maze_sim.xml").read()
+    sim = open("/opt/g1/maze_sim.xml", encoding="utf-8").read()
     assert '<include file="maze.xml"/>' in sim and 'plugin="mujoco.plugin.lidar"' in sim
     assert 'key="geom_group" value="0 1 2 4 5"' in sim                    # never the robot
-    assert "/opt/g1/maze_sim.xml" in open("/opt/g1/maze.urdf").read()
+    assert "/opt/g1/maze_sim.xml" in open("/opt/g1/maze.urdf", encoding="utf-8").read()

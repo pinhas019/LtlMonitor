@@ -160,15 +160,15 @@ def control_urdf(spec, scene_path):
 
 
 def main(src, cfg_path, out, urdf_out):
-    with open(cfg_path) as f:
+    with open(cfg_path, encoding="utf-8") as f:
         spec = build(src, yaml.safe_load(f) or {})
     spec.compile()  # fail the image build, not the sim start, on a bad edit
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write(spec.to_xml())
     sim = out[:-len(".xml")] + "_sim.xml"
-    with open(sim, "w") as f:
+    with open(sim, "w", encoding="utf-8") as f:
         f.write(sim_xml(os.path.basename(out)))
-    with open(urdf_out, "w") as f:
+    with open(urdf_out, "w", encoding="utf-8") as f:
         f.write(control_urdf(spec, sim))
 
 

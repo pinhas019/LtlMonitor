@@ -123,7 +123,7 @@ services:
   harness:
     <<: *ros
     image: skill-monitor/g1-sim:${TAG:-dev}
-    volumes: ["./harness.py:/app/harness.py:ro"]
+    volumes: ["./harness.py:/app/harness.py:ro", "../../skill_monitor:/app/skill_monitor:ro"]
     command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u /app/harness.py"]
     depends_on:
       loco: {condition: service_started}

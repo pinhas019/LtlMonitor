@@ -77,7 +77,7 @@ def path_getter(cdir):
 
 
 def cert_pin(crt):
-    with open(crt) as f:
+    with open(crt, encoding="utf-8") as f:
         der = ssl.PEM_cert_to_DER_cert(f.read())
     return hashlib.sha256(der).hexdigest()
 
@@ -86,14 +86,14 @@ def write_once(path, data):
     if os.path.exists(path):
         return False
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".new", "w") as f:
+    with open(path + ".new", "w", encoding="utf-8") as f:
         yaml.safe_dump(data, f, sort_keys=False)
     os.replace(path + ".new", path)
     return True
 
 
 def main(cdir, overlay, robot_local, pc_local, run=subprocess.run):
-    with open(os.path.join(cdir, "system.yaml")) as f:
+    with open(os.path.join(cdir, "system.yaml"), encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     tls = os.path.join(robot_local, "tls")
     crt, key = os.path.join(tls, "agent.crt"), os.path.join(tls, "agent.key")
@@ -105,7 +105,7 @@ def main(cdir, overlay, robot_local, pc_local, run=subprocess.run):
     rl = os.path.join(robot_local, "local.yaml")
     token = None
     if os.path.exists(rl):
-        with open(rl) as f:
+        with open(rl, encoding="utf-8") as f:
             token = ((yaml.safe_load(f) or {}).get("robot", {}).get("agent", {}) or {}).get("token")
     token = token or secrets.token_hex(16)
     write_once(rl, robot_yaml(cfg, token))
@@ -117,15 +117,15 @@ def main(cdir, overlay, robot_local, pc_local, run=subprocess.run):
         dst = os.path.join(pc_local, name)
         if not name.endswith(".yaml") or os.path.exists(dst):
             continue
-        with open(src) as f:
+        with open(src, encoding="utf-8") as f:
             text = f.read()
         if name == "path_manager.yaml":
             pm = yaml.safe_load(expand_refs(text, get))
-            with open(overlay) as f:
+            with open(overlay, encoding="utf-8") as f:
                 pm["path_manager"].update((yaml.safe_load(f) or {}).get("path_manager", {}))
             write_once(dst, pm)
         elif "@{" in text:
-            with open(dst + ".new", "w") as f:
+            with open(dst + ".new", "w", encoding="utf-8") as f:
                 f.write(expand_refs(text, get))
             os.replace(dst + ".new", dst)
     print(f"seeded: {robot_local}, {pc_local} (agent pin {cert_pin(crt)[:12]}...)")
