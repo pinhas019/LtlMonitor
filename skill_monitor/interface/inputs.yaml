@@ -294,7 +294,7 @@ profiles:
         qos: 10
         required: true
         tracked: true
-        expected_hz: 10.0
+        expected_hz: 500.0
         max_age_s: 1.0
         reads:
         - pose.pose.orientation
@@ -337,7 +337,7 @@ profiles:
         qos: 10
         required: true
         tracked: true
-        expected_hz: 10.0
+        expected_hz: 5.0
         max_age_s: 1.0
         reads:
         - (the whole message)
@@ -385,7 +385,7 @@ profiles:
         qos: 10
         required: false
         tracked: false
-        expected_hz: 10.0
+        expected_hz: 20.0
         max_age_s: 5.0
         reads: []
         provides: []
