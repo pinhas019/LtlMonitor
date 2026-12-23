@@ -37,7 +37,7 @@ services:
 
   harness:
     image: skill-monitor/g1-nav:${TAG:-dev}
-    volumes: ["./nav/nav_check.py:/app/nav_check.py:ro"]
+    volumes: ["./nav/nav_check.py:/app/nav_check.py:ro", "../../skill_monitor:/app/skill_monitor:ro"]
     command: ["bash", "-c", "source /opt/ros/humble/setup.bash && exec python3 -u /app/nav_check.py"]
     depends_on:
       nav: {condition: service_started}

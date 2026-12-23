@@ -27,7 +27,7 @@ HEADLESS = os.environ.get("SIM_HEADLESS", "true")  # "false": MuJoCo viewer on $
 
 
 def generate_launch_description():
-    with open(URDF) as f:
+    with open(URDF, encoding="utf-8") as f:
         description = {"robot_description": f.read().replace(
             '<param name="headless">true</param>', f'<param name="headless">{HEADLESS}</param>')}
     controllers = os.path.join(HERE, "controllers.yaml")

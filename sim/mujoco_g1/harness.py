@@ -22,6 +22,7 @@ import threading
 import time
 
 import rclpy
+from skill_monitor.core.api import VERDICT
 from builtin_interfaces.msg import Duration
 from mujoco_ros2_control_msgs.msg import ExternalWrench
 from mujoco_ros2_control_msgs.srv import ApplyExternalWrench
@@ -76,7 +77,7 @@ def main():
     node = rclpy.create_node("g1_sim_harness")
     verdicts, odom = [], {}
     status_pub = node.create_publisher(String, "/path_manager/status", 10)
-    node.create_subscription(String, "/monitor/verdict",
+    node.create_subscription(String, VERDICT,
                              lambda m: verdicts.append(json.loads(m.data)), 10)
     node.create_subscription(Odometry, "/odom", lambda m: odom.update(
         x=m.pose.pose.position.x, z=m.pose.pose.position.z), 10)

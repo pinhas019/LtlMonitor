@@ -55,30 +55,30 @@ def test_routes_refuse_what_the_sim_lacks_and_keep_the_rest():
 def test_seeding_writes_once_and_pins_the_cert(tmp_path, monkeypatch):
     cdir = tmp_path / "config"
     (cdir / "pc").mkdir(parents=True)
-    (cdir / "system.yaml").write_text(yaml.safe_dump(CFG))
-    (cdir / "pc" / "path_manager.yaml").write_text(yaml.safe_dump({"path_manager": {"planner": "cf_dwa_move", "x": 1}}))
+    (cdir / "system.yaml").write_text(yaml.safe_dump(CFG), encoding="utf-8")
+    (cdir / "pc" / "path_manager.yaml").write_text(yaml.safe_dump({"path_manager": {"planner": "cf_dwa_move", "x": 1}}), encoding="utf-8")
     ov = tmp_path / "ov.yaml"
-    ov.write_text(yaml.safe_dump({"path_manager": {"planner": "astar"}}))
+    ov.write_text(yaml.safe_dump({"path_manager": {"planner": "astar"}}), encoding="utf-8")
 
     def fake_openssl(argv, **kw):
         crt = argv[argv.index("-out") + 1]
         os.makedirs(os.path.dirname(crt), exist_ok=True)
-        open(crt, "w").write("CRT")
-        open(argv[argv.index("-keyout") + 1], "w").write("KEY")
+        open(crt, "w", encoding="utf-8").write("CRT")
+        open(argv[argv.index("-keyout") + 1], "w", encoding="utf-8").write("KEY")
     monkeypatch.setattr(S, "cert_pin", lambda crt: "ab" * 32)
     monkeypatch.setattr(S, "path_getter", lambda cdir: {"container.trav.repo": "/workspaces/TRAV"}.get)
-    (cdir / "pc" / "gridmap_traversability.yaml").write_text("b: \"@{container.trav.repo}/x.py\"  # keep\n")
+    (cdir / "pc" / "gridmap_traversability.yaml").write_text("b: \"@{container.trav.repo}/x.py\"  # keep\n", encoding="utf-8")
     S.main(str(cdir), str(ov), str(tmp_path / "robot"), str(tmp_path / "pc"), run=fake_openssl)
-    pc = yaml.safe_load((tmp_path / "pc" / "local.yaml").read_text())
-    rb = yaml.safe_load((tmp_path / "robot" / "local.yaml").read_text())
+    pc = yaml.safe_load((tmp_path / "pc" / "local.yaml").read_text(encoding="utf-8"))
+    rb = yaml.safe_load((tmp_path / "robot" / "local.yaml").read_text(encoding="utf-8"))
     assert pc["pc"]["agent"]["token"] == rb["robot"]["agent"]["token"] and pc["pc"]["agent"]["cert_sha256"] == "ab" * 32
-    pm = yaml.safe_load((tmp_path / "pc" / "path_manager.yaml").read_text())["path_manager"]
+    pm = yaml.safe_load((tmp_path / "pc" / "path_manager.yaml").read_text(encoding="utf-8"))["path_manager"]
     assert pm == {"planner": "astar", "x": 1}
-    assert (tmp_path / "pc" / "gridmap_traversability.yaml").read_text() == 'b: "/workspaces/TRAV/x.py"  # keep\n'
+    assert (tmp_path / "pc" / "gridmap_traversability.yaml").read_text(encoding="utf-8") == 'b: "/workspaces/TRAV/x.py"  # keep\n'
     assert pc["hosts"] == rb["hosts"]   # same block: the config push's digest matches
-    (tmp_path / "pc" / "path_manager.yaml").write_text("tuned")   # the host's tuning wins
+    (tmp_path / "pc" / "path_manager.yaml").write_text("tuned", encoding="utf-8")   # the host's tuning wins
     S.main(str(cdir), str(ov), str(tmp_path / "robot"), str(tmp_path / "pc"), run=fake_openssl)
-    assert (tmp_path / "pc" / "path_manager.yaml").read_text() == "tuned"
+    assert (tmp_path / "pc" / "path_manager.yaml").read_text(encoding="utf-8") == "tuned"
 
 
 def test_no_lab_address_left_in_either_side():
