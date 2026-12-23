@@ -2,9 +2,48 @@
 
 **Newest session first.** Sessions 1–4 below are kept for the decisions they record,
 not for their status lines — every "unpushed", test count, `/ltl/*` topic name and git
-rule in them is out of date. **Session 5 is the current state.** The one part of
+rule in them is out of date. **The top session is the current state.** The one part of
 session 4 that is not superseded is its closing section on the G1 run; that is still
 the plan.
+
+---
+
+# Session 9: the sim work lands on dev (2026-12-23)
+
+Back after a week away. `git log --oneline origin/dev` is the current answer; the SHAs
+below are as of this entry.
+
+- **#47 merged** (`sim/feat-mujoco-g1-loco`, rebase-merge; `dev` has linear history, so
+  `gh pr merge --rebase`, never `--merge`). CI had been red since 10 Dec on two suite
+  tests:
+  - `test_no_hardcoded_topic_literals`: `harness.py` and `nav/nav_check.py` now import
+    `VERDICT` from `skill_monitor.core.api`. Both compose files mount
+    `../../skill_monitor:/app/skill_monitor:ro` next to the script, so the import
+    resolves in the container (api.py and the package inits are stdlib-only).
+  - `test_every_text_read_and_write_names_its_encoding`: `encoding="utf-8"` on 34
+    calls under `sim/mujoco_g1`.
+  - Run these two tests on a **tracked-files-only copy** (`git ls-files | cp --parents`).
+    The worktree's git-ignored `sim/mujoco_g1/var/live/` (a copy of the stack) trips
+    both tests locally and never reaches CI.
+- **#48 merged** (`sim/feat-pick-place`, Session 8). Rebased onto #47, then onto `dev`
+  after #47 merged. One more commit adds 5 encodings from the pick work. `dev` is at
+  `e607ff4`.
+- `paper/ral-draft` pushed (CI green), no PR. It now sits behind `dev`.
+- Local `dev` reset to `origin/dev`; it held only pre-rebase copies.
+- **Open, needs a decision:**
+  - **#44** (`backend/feat-evaluator-tick`) conflicts with `dev` in `declarative.py`,
+    `evaluator_node.py` and `test_adapter_spec.py`. `dev` fixed the same never-ticked
+    bug another way: its evaluator timer calls `adapter.tick()` at the descriptor's
+    `tick_hz`. #44 drives it from the clock's `/monitor/tick` and adds `data_health`.
+    Pick one design before rebasing.
+  - **#45** (`deploy/feat-robot-recorder`) is stacked on #44 and waits for it.
+- Still open from earlier sessions:
+  - promote `dev` -> `main` with a version bump (`main` is at the 27 Aug promotion)
+  - Session 6's `TODO(ask)` items
+  - Session 7's harness re-run on the new host binding
+  - Session 8's pick run from the app tab
+- Untracked in `~/skillMonitor`: `temp.md` (a UML/tick walkthrough) and
+  `Frames/rl_results_failed_20261111`.
 
 ---
 
