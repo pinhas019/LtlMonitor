@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import time
+from collections import Counter
 
 from skill_monitor.core import adapter_spec
 from skill_monitor.backend.adapters.base import Freshness, SensorAdapter
@@ -76,6 +78,16 @@ class DeclarativeAdapter(SensorAdapter):
         # what bounds its size and rate; `tick_hz` is what the stride is derived from.
         self._echo = RawEcho({s.id: s.topic for s in self.spec.sources},
                              tick_hz=self.spec.tick_hz)
+        self._clock = clock if clock is not None else time.monotonic
+        #: Last arrival per source, for EVERY source, not only the tracked ones.
+        #: Freshness holds the tracked subset because that is what `confidence()` is a
+        #: fraction of; `data_health` reports an age for every declared source, or an
+        #: untracked one (real_g1's `goal`, which `dist_to_goal` comes from) has none.
+        self._last_seen: dict = {}
+        self._started = self._clock()
+        #: Messages that arrived and never reached the observation, per source.
+        #: ponytail: decode failures only -- the one drop this layer can see.
+        self._dropped: Counter = Counter()
 
     # SensorAdapter's classmethods would read the class attribute, which is None here
     # -- the schema belongs to the loaded descriptor, not to the class.
@@ -94,8 +106,13 @@ class DeclarativeAdapter(SensorAdapter):
     def _on_message(self, src, msg) -> None:
         payload = _decode(src.decode, msg)
         if payload is None and src.decode == "json":
+            # Arrived and gone: counted, so a publisher sending malformed JSON reads as
+            # live-and-useless in data_health rather than as silent.
+            self._dropped[src.id] += 1
+            self._last_seen[src.id] = self._clock()
             return
         contribution = self.state.update(src.id, payload)
+        self._last_seen[src.id] = self._clock()
         if src.tracked:
             self._fresh.stamp(src.id)
         # The one place a raw ROS message still exists: after this method returns it has
@@ -118,6 +135,29 @@ class DeclarativeAdapter(SensorAdapter):
         """Close this tick's window. Only `SensorState.tick` writes the observation, so
         an evaluator that never calls this reads the schema defaults forever."""
         self.state.tick()
+
+    def data_health(self) -> dict:
+        """Per-source liveness, one entry per declared source, for the tick just closed.
+
+        `rate_hz` is samples in that tick times the tick rate, so it is comparable with
+        `expected_hz` beside it. Over one tick it is coarse by construction; the ratio
+        carries the signal, not the absolute.
+        """
+        now = self._clock()
+        samples = self.state.samples_this_tick()
+        refreshed = self.state.refreshed_sources()
+        health = {}
+        for src in self.spec.sources:
+            n = samples.get(src.id, 0)
+            health[src.id] = {
+                "rate_hz": n * self.spec.tick_hz,
+                "expected_hz": src.expected_hz,
+                "age_s": now - self._last_seen.get(src.id, self._started),
+                "samples_this_tick": n,
+                "refreshed": src.id in refreshed,
+                "dropped": self._dropped[src.id],
+            }
+        return health
 
     def get_sensor_eval(self) -> dict:
         values = {**self.state.sensor_eval(),

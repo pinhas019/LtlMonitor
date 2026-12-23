@@ -37,6 +37,11 @@ from skill_monitor.backend.adapters.base import SensorAdapter
 #: they move; `api.ADAPTER` is the contract topic and carries the same document.
 _LEGACY_ADAPTER = "/ltl/adapter"
 
+#: The pre-migration observation topic: a flat dict of AP booleans with no tick index.
+#: `api.OBSERVATION` carries every tick too; this stays until the monitor stops
+#: reading it. Named so the publisher and the tests cannot drift apart.
+_LEGACY_EVALUATIONS = "/ltl/evaluations"
+
 ADAPTERS: dict[str, str] = {
     # name -> "module:ClassName", imported lazily in _load_adapter so choosing one
     # adapter doesn't require every adapter's dependencies to be importable.
@@ -95,7 +100,26 @@ class GenericClientNode(Node):
         # LTL subscriptions/publisher -- identical regardless of adapter.
         self.create_subscription(String, "/ltl/required_aps", self.aps_callback, 10)
         self.create_subscription(String, "/ltl/state_description", self.desc_callback, 10)
-        self.eval_pub = self.create_publisher(String, "/ltl/evaluations", 10)
+        self.eval_pub = self.create_publisher(String, _LEGACY_EVALUATIONS, 10)
+
+        # The contract observation, beside the legacy dict: same tick, with `seq` and
+        # `data_health`. The monitor steps on this one once it arrives.
+        #
+        # This node's own timer drives evaluation (below); the clock's pulse only NUMBERS
+        # it. The monitor admits an observation by seq against the clock's seq, so a
+        # private counter would be refused whenever a clock runs -- and one runs in every
+        # deployment. With no clock on the graph (a dev host, `--mock`) the observation
+        # carries this process's own count and says `clock: "internal"`.
+        self.obs_pub = self.create_publisher(String, api.OBSERVATION, 10)
+        self.create_subscription(String, api.TICK, self.tick_callback, 10)
+        #: The clock's latest (seq, t), None until a valid pulse arrives.
+        self._clock_tick: tuple[int, float] | None = None
+        #: Observations numbered by this process while no clock has been heard.
+        self._own_seq = 0
+        #: Last seq published on api.OBSERVATION. The timer can run faster than the
+        #: clock; one observation per clock tick, or the monitor logs every extra one
+        #: as a redelivery.
+        self._last_obs_seq: int | None = None
 
         # What this robot can observe, announced once and latched. The monitor uses it
         # to reject a spec written over fields this embodiment does not have; the GUI
@@ -310,6 +334,27 @@ class GenericClientNode(Node):
                     pass
             return {}
 
+    def tick_callback(self, msg: String) -> None:
+        """Remember the clock's index. Labels the next observation; drives nothing."""
+        try:
+            payload = json.loads(msg.data)
+        except ValueError:
+            self.get_logger().error("tick is not JSON; ignoring")
+            return
+        if problems := api.validate_tick(payload):
+            self.get_logger().error(f"invalid tick, ignoring: {'; '.join(problems)}")
+            return
+        if self._clock_tick is None:
+            self.get_logger().info(f"{api.TICK} is live; observations carry its seq.")
+        self._clock_tick = (payload["seq"], payload["t"])
+
+    def _observation_index(self) -> tuple[int, float, str]:
+        """(seq, t, clock) for the observation being snapshotted now."""
+        if self._clock_tick is not None:
+            return (*self._clock_tick, "external")
+        self._own_seq += 1
+        return self._own_seq, time.time(), "internal"
+
     def evaluate_and_publish(self):
         # First, and unconditionally: the adapter's window closes every tick whether or
         # not anything is armed, or it grows without bound and the values never commit.
@@ -341,7 +386,11 @@ class GenericClientNode(Node):
             # rather than at observation time.
             "confidence": self.adapter.confidence(),
             "stale": list(self.adapter.stale_sources()),
+            # Same reason: the tick this describes and the health of the sources behind
+            # it belong to the moment it was taken, not to when the worker answers.
+            "data_health": self.adapter.data_health(),
         }
+        snapshot["seq"], snapshot["t"], snapshot["clock"] = self._observation_index()
         self.query_queue.put(snapshot)
         phase = self.state_desc.get("phase") or "—"
         self.get_logger().info(
@@ -447,7 +496,13 @@ class GenericClientNode(Node):
             raw = self._query_llm(prompt)
             llm_evals = {ap: bool(raw.get(ap, False)) for ap in llm_aps} if raw else {}
 
-        final_evals = {**rule_evals, **llm_evals}
+        # What was actually decided, before the legacy wire's defaulting below: an AP is
+        # here only if a rule read it or a model answered it. api.OBSERVATION is built
+        # from this, so an undecided AP names itself in `unknown_aps` there instead of
+        # going out False -- on a safety AP, False reads as "the way is clear". The
+        # legacy dict keeps its False default; changing that is P10's.
+        evaluated = {**rule_evals, **llm_evals}
+        final_evals = dict(evaluated)
         for ap in required_aps:
             final_evals.setdefault(ap, False)
 
@@ -494,6 +549,40 @@ class GenericClientNode(Node):
         msg = String()
         msg.data = json.dumps(payload)
         self.eval_pub.publish(msg)
+
+        self._publish_observation(task, sensor_eval, evaluated)
+
+    def _publish_observation(self, task, sensor_eval, evaluated) -> None:
+        """The same tick as the legacy dict, as an api.OBSERVATION envelope."""
+        seq = task.get("seq")
+        if seq is None or seq == self._last_obs_seq:
+            return
+        ap_values, unknown = {}, []
+        for ap in task["required_aps"]:
+            value = evaluated.get(ap)
+            if isinstance(value, bool):
+                ap_values[ap] = value
+            else:
+                unknown.append(ap)
+        payload = api.build_observation(
+            seq=seq,
+            t=task["t"],
+            # The monitor owns `step`; a second counter on one field would be invented.
+            step=None,
+            sensors={k: _jsonable(v) for k, v in sensor_eval.items()},
+            ap_values=ap_values,
+            unknown_aps=unknown,
+            confidence=task.get("confidence", 1.0),
+            data_health=task.get("data_health") or {},
+            clock=task.get("clock", "internal"),
+        )
+        if problems := api.validate_observation(payload):
+            # Nothing validates on receipt, so this is the only place the shape is caught.
+            self.get_logger().error(
+                f"observation failed validation, not published: {'; '.join(problems)}")
+            return
+        self._last_obs_seq = seq
+        self.obs_pub.publish(String(data=json.dumps(payload)))
 
 
 def main():
