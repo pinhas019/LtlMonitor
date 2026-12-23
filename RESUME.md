@@ -35,7 +35,10 @@ below are as of this entry.
   `api.OBSERVATION`, numbered by the clock's `seq` (its timer still drives everything),
   with per-source `data_health` and `unknown_aps`. Details and what was left out (bounded
   LLM queue among them) in `docs/packages/P3-evaluator.md` "Status". #44 is superseded;
-  #45 (`deploy/feat-robot-recorder`) is stacked on #44 and needs rebasing onto `dev`.
+  #44 closed. #45 (`deploy/feat-robot-recorder`) rebased onto `dev` without #44's
+  commits; its August resume notes (the G1 milestone-2 run, the live TRAV run) were
+  written against #44's resume and are kept in git, not here: `git show 3e0fe22:RESUME.md`
+  and `git show d09d422:RESUME.md`.
 - The verdict-topic import (#47) was checked by the suite, not by running either compose
   harness: re-run them with the Session 7 harness item below.
 - Still open from earlier sessions:
