@@ -121,6 +121,15 @@ with onset times, kept apart from anything used to design the score.
 **Refuted if**, at equal `α`, the monitor's lead and power do no better than duration alone or a
 distance-to-successful-runs score without the spec.
 
+**Equal length, so that duration cannot be the signal** (`experiments/clock_check.py`):
+
+- Pad the alarm record, never the sensor data: after a run ends, its alarm state is held to a
+  common horizon and no new alarm is raised. The monitor sees no padding.
+- Padding alone leaves duration in: a clock still alarms only in runs long enough to reach its
+  threshold. So the headline comparison cuts every run at the same frame `L`, among runs still
+  going at `L`; there a clock is at chance by construction. Report how many runs ended before
+  `L`, and fix `L` from calibration runs.
+
 ## Novelty
 
 T1, T2, T2b, T3a and T5 are textbook. T3b and T4 are short arguments of our own, not claimed

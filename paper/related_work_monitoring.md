@@ -70,8 +70,8 @@ warning. On their frozen GR00T test, adding vision to state and action raised
 AUROC by only +.0035.
 
 Our real data: median success 13 s, median failure 20 s, ended by the operator.
-So the experiment must run a clock through the same calibration as the monitor,
-and also compare only runs still going at a fixed time.
+So the experiment compares runs cut to the same length, and runs a clock through
+the same calibration (see "Equal length" in [theory.md](theory.md)).
 
 ## Not searched
 
