@@ -31,6 +31,16 @@ python3 paper/experiments/trace_stats.py <traces_dir>
 python3 paper/experiments/make_tables.py
 ```
 
+### E5 (fetch and deliver) is the exception
+
+E5's numbers in `main.tex` are typed, not generated. They were recomputed on 2026-12-27 from
+the 3360 raw records of the October run, which is on another branch:
+`claude/monitoring-paper-submission-1ryynf`, `docs/e1b_ros/e1b_ros_episodes.jsonl.gz` (summary
+in `docs/e1b_ros/results.md`, design in `sim/e1/README.md`). Two limits:
+
+- It reads the object's simulated position with noise added, which relaxes the raw-topics rule.
+- It ran on an earlier evaluator. Repeat it on the frozen version, then generate the table.
+
 ## Before submission
 
 - `IEEEtran.cls` is v1.7a, copied from the RSS paper: replace it with v1.8b from CTAN.

@@ -49,8 +49,11 @@ already flag \nBaseTwo{}: its value on this data is the cause and its time, not 
 For \nFallLost{} of \nFalls{} bottle falls it reports the grasp going away
 within a second of the bottle falling (\vsFallMin{} to \vsFallMax\,s, timed by the
 simulator's record, used as a label only). The \nRejects{} episodes that passed the
-harness's automatic test but were rejected by a human as glitching raise no fault. A
-false-alarm rate on successful episodes is not yet available. \todo{false-alarm rate
+harness's automatic test but were rejected by a human as glitching raise no fault.
+On a four-phase fetch-and-deliver skill with injected faults, tracking the phase cuts the
+median delay in reporting a dropped object from 14\,s to 1\,s against the same specification
+without phases.
+A false-alarm rate on successful grasps is not yet available. \todo{false-alarm rate
 and precision on the 93 successful episodes (P1); a real-robot result (P5).}
 \end{abstract}
 
@@ -105,11 +108,11 @@ description. The engine between them is meant to stay the same across robots and
       checks the conditions and the time limit of that phase next to skill-wide temporal logic
       formulas. Silence is an observable, and every fault has a name, a cause and a time
       (Sec.~\ref{sec:formal}).
-\item An offline failure-detection evaluation on \nEpisodes{} recorded humanoid grasp
-      episodes over raw sensor topics only, with a trivial baseline and an ablation, exact and lenient
-      cause agreement, and an analysis of the failures this spec does not catch
-      (Sec.~\ref{sec:eval}).
-      \todo{E1: other skills and robots with the engine unchanged (P3). Not claimed until run.}
+\item Two evaluations over recorded or live topics. On \nEpisodes{} failed grasps of a learned
+      policy we separate what the monitor adds, a cause and its time, from what a trivial
+      check already detects. On a four-phase fetch-and-deliver skill with injected faults,
+      phases cut the median delay in reporting a dropped object from 14\,s to 1\,s against the
+      same specification without them (Sec.~\ref{sec:eval}).
 \end{enumerate}
 
 % =========================================================================
@@ -129,8 +132,8 @@ end~\cite{nasa2026ogma} binds each monitored variable to a topic through a varia
 database, so keeping the property apart from its binding to topics is not new. What
 \sys{} adds is narrower. Its per-robot adapter derives the keys (per-tick folds, counts
 above a threshold, freshness flags), so the per-skill spec names only keys, and the
-contract between the two is checked on load. \todo{so far the split is exercised on one
-robot and one skill (E1, P3).} Its clock steps the monitor every $\Delta$ whether or not a
+contract between the two is checked on load. \todo{on the current engine the split is exercised
+on one robot and one skill (E1, P3); E5 ran on an earlier version.} Its clock steps the monitor every $\Delta$ whether or not a
 message arrived, so a stack that stops publishing violates a property of the spec,
 whereas Ogma's generated ROS~2 monitor steps on each incoming message (periodic stream
 monitors such as RTLola can express the same, and a rate watchdog detects silence outside
@@ -332,8 +335,10 @@ memory: \textsc{Hold}'s progress check fires on a grasp going away only after a 
 has put the machine in \textsc{Hold}.
 
 \noindent\textbf{Specification and episode verdict.} What decides a verdict is
-$S = (P, F, \Phi, \tau^+)$: APs $P$; named failure modes $F$, each a formula with a name and
-a fault category; phases $\Phi$; and a terminal predicate $\tau^+$. A failure mode is
+$S = (P, F, \Phi, \tau^+, \tau^-)$: APs $P$; named failure modes $F$, each a formula with a name and
+a fault category; phases $\Phi$; a terminal predicate $\tau^+$; and an
+optional terminal failure $\tau^-$, used only in E5, that fails the episode at the first tick
+it holds. A failure mode is
 reported at the first tick its monitor is \textsc{Violated}, a phase fault at the tick it
 fires. The category is a label the spec's author chooses for the operator, not a semantic
 class. Because a skill has a fixed horizon $T$ ($25$\,s here), the \emph{episode verdict}
@@ -530,6 +535,9 @@ cause agreement, new false alarms & \todo{P2} \\
 E4 & Does the live system give the replay's verdicts, and at what cost? & all recordings
 played through the ROS services; robot computer & verdict agreement, latency, CPU &
 \todo{P5} \\
+E5 & Do phases shorten detection when the right condition depends on the stage? & fetch and
+deliver, 12 scenario families with 20 seeds each & delay, reports during the task, false
+reports & run once; \todo{repeat on the frozen version} \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -664,10 +672,82 @@ named as causes, and whether the \nRejects{} rejects are flagged without new fal
 \noindent\textbf{E4 -- Overhead.} \todo{not measured. Per-tick latency and CPU of evaluator and monitor on the robot computer
 (P5).}
 
+\noindent\textbf{E5 -- A longer skill whose failures depend on the phase.} The grasp has two
+phases and one place where it can lose the object. E5 uses a four-phase skill, fetch and
+deliver: a simulated G1 in MuJoCo walks to an object, picks it up, carries it to a drop-off
+station and puts it down. ``The object is held'' is required while carrying and meaningless
+while walking to it. The executor runs its steps in order and never checks that the grasp
+took or that the object is still held. The specification was generated by a language model
+from a text description, with step bounds of 45, 10, 60 and 10\,s, and the monitor ticks at
+1\,Hz over ROS~2. It reads odometry, the range scan, the commanded goal and drop-off, and
+the object's position as a detector would report it: the simulator's position with 2\,cm of
+noise per axis and 5\% missed detections. Whether the object is held is inferred from that
+position. This relaxes the raw-sensor rule of Sec.~\ref{sec:case}, and the grasp is an
+attachment, not a hand.
+
+We compare the full specification with two reductions of it: \emph{flat} merges the phases
+into one, sums their time limits and keeps the rules that all phases share, and \emph{LTL
+only} removes the phase machine and keeps the automata and terminal conditions. In every arm, when the executor
+reports the task done, the monitor must confirm it within two ticks or a fault is raised.
+Each fault family has 20 seeded scenarios. Table~\ref{tab:carry} gives the result with the
+monitor reporting and nothing acting on it.
+
+\begin{table}[t]
+\centering
+\caption{E5: faults reported before the executor claimed success, and median delay in
+seconds from injection to the first report, over reported faults (the report may be the
+check at completion). $n$ counts episodes where the fault occurred. Last rows: fault-free
+episodes with any report.}
+\label{tab:carry}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Full} & \multicolumn{2}{c}{Flat} & \multicolumn{2}{c}{LTL only} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Fault & $n$ & during & delay & during & delay & during & delay \\
+\midrule
+Object dropped & 20 & 20 & 1 & 0 & 14 & 0 & 14 \\
+Grasp fails & 20 & 20 & 4 & 0 & 19 & 0 & 19 \\
+Object moved & 20 & 7 & 31 & 0 & 32 & 0 & 32 \\
+Pick-up skipped & 20 & 0 & 21 & 0 & 21 & 0 & 21 \\
+Legs stall & 17 & 14 & 11 & 10 & 11.5 & 12 & 11 \\
+Push, robot falls & 13 & 13 & 1 & 13 & 1 & 13 & 1 \\
+\midrule
+No fault, clear & 20 & \multicolumn{2}{c}{0} & \multicolumn{2}{c}{0} & \multicolumn{2}{c}{0} \\
+No fault, clutter & 20 & \multicolumn{2}{c}{3} & \multicolumn{2}{c}{3} & \multicolumn{2}{c}{5} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+With phases, a dropped object is reported one tick after the drop. Without them it is noticed
+only when the executor claims success, a median of 14\,s later. The reason is the one given in
+Sec.~\ref{sec:background}: the task formula is an ordered chain of goals, which no finite
+prefix refutes, and a rule that must hold for the whole task cannot require the object to be
+held. LTL can state the missing rule, as in~\eqref{eq:carry}, so the gain is not
+expressiveness. It comes from asking for a condition for each stage. The delay for a failed
+grasp is set by the 10\,s bound of the grasp phase, which starts on arrival. Falls violate a
+condition that every phase shares, and all arms report them at the same tick.
+
+Phases do not help everywhere. A skipped pick-up is found only at completion, because walking
+straight to the drop-off looks like progress in the first phase. In two further families of
+20 scenarios, a slowed navigator and a detour, the full and the flat specification reported
+nothing: the runs stayed inside the bounds. The three false reports in clutter come from the 0.3\,m clearance rule, which all
+arms share; LTL only adds two at completion. When a report triggers a re-plan, 102 of 160 episodes deliver within 1.5 times
+the nominal time with the full specification, 58 with flat and 57 with LTL only. Without a
+deadline the three are equal within 3 episodes (132, 135 and 133). An executor with
+hand-written checks for a lost object delivers 129 of 160 within the same deadline, so the
+monitor does not beat checks written for the fault. In 20 scenarios where the executor holds
+a wrong drop-off position, those checks reported nothing, while the monitor reported every
+one during the task.
+\todo{E5 ran on an earlier version of the evaluator; repeat it on the frozen version (P1,
+P3).}
+
 % =========================================================================
 \section{Limitations}\label{sec:limits}
-The evaluation so far uses simulated data, failed episodes only, and one robot, and it is
-an offline replay, not a run through the live services. With raw topics only the spec
+The evaluation so far uses simulated data. The grasp study covers failed episodes only, on one
+robot, as an offline replay; E5 ran live over ROS~2 but with injected faults, a simulated
+detector and an attached object, and it has only 40 fault-free scenarios. With raw topics only the grasp spec
 cannot see the bottle: falls are caught through the hand or through the recording ending,
 pushes and lifts not at all, and $\tau^+$ is weaker than the description's success
 condition. \nFallSilent{} of the \nFalls{} falls, and every stopped stack, are flagged
