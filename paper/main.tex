@@ -82,6 +82,13 @@ direction: they are general over tasks, but they need the policy's internals or 
 to train or calibrate on, and they return a score, a broad failure category or a
 free-form explanation rather than a cause named by a specification.
 
+Failures of learned skills are common enough to need this. Of the 222 bottle grasps we
+recorded from one learned humanoid stack, 129 failed. What counts as a failure also
+changes during the skill. An open hand is correct while the robot reaches and a failure once
+it should be holding, so a condition checked in the same way from start to end must either
+leave the open hand out or raise false alarms. A monitor therefore has to know which stage
+the skill is in, and has to infer it from the topics, because the policy does not say.
+
 We argue the two can meet if the monitor is \emph{split at the right seam}. Everything
 about the robot (which topics exist, which field means what, at what rate) belongs in a
 per-robot adapter written from a sensor scheme. Everything about the skill (what progress
@@ -94,10 +101,10 @@ description. The engine between them is meant to stay the same across robots and
       sensor scheme and topic data, split into a per-robot adapter and a per-skill
       specification, with a load-time check that the specification uses only keys the
       adapter provides (Sec.~\ref{sec:arch}).
-\item A tick-synchronous engine: deterministic B\"uchi automata and an execution-phase
-      machine stepped once per tick over windowed observations with explicit freshness, so
-      silence is an observable, and named failure modes that report a cause and a detection
-      time (Sec.~\ref{sec:formal}).
+\item A tick-synchronous monitor that infers the current phase of the skill from topics and
+      checks the conditions and the time limit of that phase next to skill-wide temporal logic
+      formulas. Silence is an observable, and every fault has a name, a cause and a time
+      (Sec.~\ref{sec:formal}).
 \item An offline failure-detection evaluation on \nEpisodes{} recorded humanoid grasp
       episodes over raw sensor topics only, with a trivial baseline and an ablation, exact and lenient
       cause agreement, and an analysis of the failures this spec does not catch
@@ -166,7 +173,9 @@ executions, and FINO-Net names a cause only among the classes it was trained on.
 
 \noindent\textbf{Specifications and monitors from language.} Language models translate
 natural language into temporal
-logic~\cite{cosler2023nl2spec,fuggitti2023nl2ltl,chen2023nl2tl,liu2023lang2ltl}. Closer to
+logic~\cite{cosler2023nl2spec,fuggitti2023nl2ltl,chen2023nl2tl,liu2023lang2ltl};
+GinSign~\cite{english2025ginsign} trains a classifier that maps each proposition to a given
+system signature, whereas \sys{} checks the names a rule uses against the adapter. Closer to
 robot execution, the safety chip of~\cite{yang2024safetychip} encodes natural-language
 constraints as LTL and prunes an LLM agent's unsafe actions before they run.
 DoReMi~\cite{guo2023doremi} has a language model emit constraints that a vision-language
@@ -194,8 +203,68 @@ of a spec, although the spec evaluated here was written by an author who had see
 \todo{no detector of this family has been run on the same episodes; a FAIL-Detect-style
 score over the observable topics is the comparison a reviewer will ask for (P4).}
 
+\noindent\textbf{Monitors that follow the stages of a task.} The closest work tracks where
+in the task the robot is. RelVerify~\cite{li2026relverify} has a language model write a
+partially ordered specification of task steps over object relations, validates it, and lets a
+deterministic verifier compare observed relation changes with it. It needs no policy
+internals, and on LIBERO-10 it detects 223 of 238 failed runs with no false alarm on 262
+successful ones. FMSA~\cite{chen2026fmsa} gives a vision-language model the rules of the
+active program phase, which the robot's program supplies. FRAMES~\cite{periasami2026frames}
+has a vision-language model check a G1's skill against preconditions, success and failure
+conditions about once per second. Mitrevski et al.~\cite{mitrevski2026graphs} extract a graph
+of execution states from camera images of nominal runs. \sys{} shares the idea that the right
+condition depends on the stage, and like RelVerify it checks a written specification
+deterministically. It differs in what it observes and in how it treats time. Its inputs are
+sensor topics bound by a per-robot adapter rather than object relations or images, it infers
+the phase from those topics instead of receiving it from the program, and it steps on a clock,
+so a phase that lasts too long and a sensor that goes silent are violations with a time.
+RelVerify's published evaluation is stronger than ours today: it reports false alarms and
+real-robot runs. \todo{revise after P1 and P3.}
+
 Reactive synthesis from temporal logic~\cite{kressgazit2018synthesis} goes the other way,
 building controllers correct by design; we only observe one we did not build.
+
+% =========================================================================
+\section{Background: Temporal Logic for Monitoring}\label{sec:background}
+
+Linear temporal logic (LTL)~\cite{pnueli1977temporal} describes how truth values evolve
+along a sequence. Let $P$ be a finite set of atomic propositions (APs). A trace
+$\sigma=\sigma_0\sigma_1\dots$ lists, for every tick $k$, the set $\sigma_k\subseteq P$ of
+propositions that hold. Formulas are built by
+\[
+\varphi ::= p \mid \neg\varphi \mid \varphi\wedge\varphi \mid
+\mathbf{X}\,\varphi \mid \varphi\,\mathbf{U}\,\varphi ,
+\]
+where $\mathbf{X}\,\varphi$ means that $\varphi$ holds at the next tick and
+$\varphi_1\,\mathbf{U}\,\varphi_2$ that $\varphi_2$ holds at some tick, now or later, and
+$\varphi_1$ at every tick before it. We use the usual shorthands
+$\mathbf{F}\,\varphi=\mathit{true}\,\mathbf{U}\,\varphi$ (eventually),
+$\mathbf{G}\,\varphi=\neg\mathbf{F}\,\neg\varphi$ (always) and
+$\varphi_1\,\mathbf{W}\,\varphi_2=(\varphi_1\,\mathbf{U}\,\varphi_2)\vee\mathbf{G}\,\varphi_1$
+(weak until). For a robot that carries an object,
+\begin{equation}
+\mathbf{G}\bigl(\mathit{held}\rightarrow(\mathit{held}\;\mathbf{W}\;\mathit{at\_goal})\bigr)
+\label{eq:carry}
+\end{equation}
+says that an object once held stays held until the robot is at the goal.
+
+LTL is defined over infinite traces, while a monitor has seen only a finite prefix $u$.
+Three-valued LTL~\cite{bauer2011ltl} therefore gives $u$ the verdict \emph{true} if every
+continuation of $u$ satisfies $\varphi$, \emph{false} if none does, and
+\emph{inconclusive} otherwise. A prefix with the verdict \emph{false} is a \emph{bad
+prefix}~\cite{kupferman2001safety}. Two classes matter here. In a \emph{safety} formula, such
+as $\mathbf{G}\,\mathit{upright}$ or~\eqref{eq:carry}, every violation shows in a bad
+prefix, so a monitor can report it when it happens. A \emph{co-safety} formula, such as
+$\mathbf{F}\,\mathit{grasped}$, can be confirmed by a finite prefix, but a goal that can
+still be reached is never refuted by one: a robot that has not yet grasped may always grasp
+later.
+
+This has a direct consequence for skills. A task written only as a goal, or as an ordered
+chain of goals, never reports a failure while the skill runs. A monitor needs conditions
+that can fail: what must hold throughout, what must hold during a given stage, and how long
+a stage may last. LTL counts ticks but has no clock of its own, so in \sys{} one tick is a
+fixed period $\Delta$ and the time limits are step bounds on phases
+(Sec.~\ref{sec:formal}).
 
 % =========================================================================
 \section{Formal Model}\label{sec:formal}
@@ -246,10 +315,13 @@ handled separately, by a terminal predicate (below), rather than by a finite-tra
 semantics~\cite{degiacomo2013ltlf}.
 
 \noindent\textbf{Execution phases.} A spec may also list phases $\phi_1,\dots,\phi_n$, each
-with an enter condition, an invariant, a progress condition, an exit condition (all
-propositional over the APs) and a step bound $m_i$. A phase machine is in at most one phase.
-It enters $\phi_1$ when its enter condition holds and moves from $\phi_i$ to $\phi_{i+1}$
-when $\phi_i$'s exit condition and $\phi_{i+1}$'s enter condition hold. At each tick in
+with an enter condition, an optional precondition, an invariant, a progress condition, an exit
+condition (all propositional over the APs) and a step bound $m_i$. A phase machine is in at
+most one phase. It enters $\phi_1$ when its enter condition holds and moves from $\phi_i$ to
+$\phi_{i+1}$ when $\phi_i$'s exit condition and $\phi_{i+1}$'s enter condition hold. On entry
+it checks the precondition once (false $\Rightarrow$ fault
+\texttt{phase:$\phi_i$:precondition}).
+At each tick in
 $\phi_i$ it checks, in this order: the invariant (false $\Rightarrow$ fault
 \texttt{phase:$\phi_i$:invariant}); the step bound ($m_i$ ticks in the phase $\Rightarrow$
 \texttt{timeout}); and the progress condition (false on $L$ consecutive ticks, $L=3$ here,
@@ -306,6 +378,51 @@ adapter is written to read only what the scheme declares, and the spec may use o
 the adapter provides, which is checked on load.}
 \label{fig:arch}
 \end{figure}
+
+\noindent\textbf{What is built offline and what runs online.} Table~\ref{tab:offon} lists
+the inputs and outputs of each stage. Offline, the sensor scheme yields the adapter $A$, once
+per robot, and the skill description yields the specification $S$, once per skill. Nothing
+is trained: rules, thresholds and step bounds are written, not fitted, although the author of
+the grasp specification had seen the data (Sec.~\ref{sec:limits}). When $S$ is loaded, the engine rejects it if a rule uses a key
+that $A$ does not provide or a formula uses an undeclared AP, and translates every formula
+into its automaton.
+
+Online, the monitor maps the samples of window $k$ to a verdict. Its state is
+$m_k=(i,c,v,(q_\varphi)_\varphi)$: the current phase, the ticks spent in it, the consecutive
+ticks without progress, and one automaton state per formula. Each tick computes
+\begin{gather*}
+\text{samples}_k \xrightarrow{\;A\;} o_k \xrightarrow{\;P\;} \sigma_k,\\
+(m_k,\mathit{verdict}_k)=\mathrm{step}_S(m_{k-1},\sigma_k),
+\end{gather*}
+so the automata and the phase machine keep $m_k$ and not the history. The output of a tick
+is the status of every formula, the current phase, and any fault with its name, its category
+and its tick. When the episode ends, the output is \textsc{Success}, or \textsc{Failure} with
+a cause and a detection time.
+
+\begin{table}[t]
+\centering
+\caption{Inputs and outputs, offline and online.}
+\label{tab:offon}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.19\columnwidth}p{0.33\columnwidth}p{0.40\columnwidth}@{}}
+\toprule
+When & Input & Output \\
+\midrule
+Offline, per robot & sensor scheme & adapter $A$: keys, fold policies, maximum ages; open
+questions for the system's owner \\
+Offline, per skill & skill description, keys of $A$ & specification $S$: APs, failure modes,
+phases, terminal conditions \\
+Offline, at load & $A$, $S$ & accepted, or the list of unknown names; one automaton per
+formula \\
+\midrule
+Online, every $\Delta$ & samples stamped in window $k$ & formula statuses, current phase,
+faults (name, category, tick) \\
+Online, at the end & $m_k$, last $\sigma_k$ & \textsc{Success}, or \textsc{Failure} with
+cause and time \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \noindent\textbf{Inputs.} The \emph{sensor scheme} lists topics with message type, rate and,
 per field, its meaning, unit and frame. It may be JSON or free text. Anything the scheme
@@ -389,6 +506,33 @@ lengths in m; one tick is 0.1\,s).}
 
 % =========================================================================
 \section{Evaluation}\label{sec:eval}
+
+Table~\ref{tab:experiments} lists the experiments.
+
+\begin{table*}[t]
+\centering
+\caption{Experiments, the question each one answers, and its state.}
+\label{tab:experiments}
+\scriptsize
+\begin{tabular}{@{}p{0.05\textwidth}p{0.29\textwidth}p{0.27\textwidth}p{0.17\textwidth}p{0.12\textwidth}@{}}
+\toprule
+ & Question & Data & Measure & State \\
+\midrule
+E1 & Does the engine stay unchanged on another robot and skill? & navigation on the real G1
+and in a second simulator & specs and adapters added, engine lines changed, detection &
+\todo{P3} \\
+E2a & Does the monitor name the cause and time of a failed grasp? & 129 failed grasps of a
+learned policy, recorded & cause agreement, time against the simulator's record & done \\
+E2b & How often does it raise a fault on a successful grasp? & 93 successful grasps from the
+same policy & false-alarm rate, evaluated once on frozen specs & \todo{P1} \\
+E3 & Can the camera name falls, pushes and lifts? & the same recordings, head camera & exact
+cause agreement, new false alarms & \todo{P2} \\
+E4 & Does the live system give the replay's verdicts, and at what cost? & all recordings
+played through the ROS services; robot computer & verdict agreement, latency, CPU &
+\todo{P5} \\
+\bottomrule
+\end{tabular}
+\end{table*}
 
 \noindent\textbf{Data.} 222 episodes (93 successful, 129 failed) recorded on 2026-11-10/11
 across two camera looks, two residual-RL scales and original and varied bottles by the
@@ -545,8 +689,7 @@ the real robot is open.
 % =========================================================================
 \section{Conclusion}
 A monitor that sees only a description, a sensor scheme and raw sensor topics flags
-\nCaught{} of \nEpisodes{} failed episodes of a learned humanoid grasping stack. Two
-The end of the recording plus its own end-of-episode check flag \nBaseTwo{} of them, so
+\nCaught{} of \nEpisodes{} failed episodes of a learned humanoid grasping stack. The end of the recording plus its own end-of-episode check flag \nBaseTwo{} of them, so
 its value on this data is the cause and its time: for \nFallLost{} of \nFalls{} bottle
 falls, the grasp going away before the episode ends. Of its \nMissed{} misses, \nRejects{} are
 episodes the description gives it no rule for and one is a labelling conflict. Naming a
