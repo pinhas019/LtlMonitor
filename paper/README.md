@@ -71,5 +71,6 @@ python3 paper/experiments/make_tables.py
 
 - "OOD" means **heading to failure** (the policy is about to fail), not "a situation the policy never saw".
 - Reference distribution: successful executions. Score from the spec over raw topics only, split-conformal threshold, so the false-alarm rate is bounded. Early warning is **not** guaranteed; lead time is measured.
+- Statements and proofs: [theory.md](theory.md); check: `python3 experiments/check_theory.py`.
 - Not yet in `main.tex`, `ral_plan.tex` or code. Open: whether this becomes the headline claim.
 
