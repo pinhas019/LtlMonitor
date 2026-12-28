@@ -125,5 +125,6 @@ distance-to-successful-runs score without the spec.
 
 T1, T2, T2b, T3a and T5 are textbook. T3b and T4 are short arguments of our own, not claimed
 as new results. Possible contribution: the combination for
-spec-structured scores over raw topics, plus the experiment. Not yet checked against the
-literature beyond FAIL-Detect (arXiv 2503.08558) and Lindemann et al. (arXiv 2211.01539).
+spec-structured scores over raw topics, plus the experiment. A wider, still partial, search is
+in [related_work_monitoring.md](related_work_monitoring.md): monitoring a belief over a hidden
+Markov model is established work.
