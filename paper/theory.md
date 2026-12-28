@@ -17,12 +17,12 @@ Calibration: final scores `S^1 … S^n` of successful runs, sorted `S_(1) ≤ �
 ## T1. False alarms (classical: split conformal)
 
 **Assume** the calibration runs and a new successful run are exchangeable. **Then**
-`P(τ_a < ∞) ≤ α`.
+`P(τ_a < ∞) ≤ α`. This is marginal over the mix of prompts; a per-task bound needs per-task calibration.
 
 *Proof.* `S_k` is non-decreasing, so `{τ_a < ∞} = {S_T > q}`. If `m > n` the event is empty.
 Otherwise `S_T > S_(m)` means `S_T` exceeds at least `m` of the `n` calibration scores, so its
-rank from below among all `n+1` is at least `m+1` under any tie-breaking. By exchangeability
-that rank is uniform, giving at most `(n+1−m)/(n+1) ≤ α`. ∎
+rank from below among all `n+1` is at least `m+1` under any tie-breaking. By exchangeability,
+with ties broken at random, that rank is uniform, giving at most `(n+1−m)/(n+1) ≤ α`. ∎
 
 *Given one calibration set* (classical, Vovk; Bates et al. 2023 Prop. 1): for i.i.d. runs and a
 continuous score, the false-alarm rate is `Beta(n+1−m, m)` distributed. The bound `α` holds on
@@ -42,28 +42,42 @@ powerful one. A score trained on successes only is a surrogate for this likeliho
 density score `−log p0` matches it only if `p1` is flat where it matters. One-class scoring buys
 no need for failure data, not optimality.
 
+**T2b (classical, Ville).** Under `P0` the likelihood ratio `Λ_t = dP1^t/dP0^t` is a nonnegative
+supermartingale with mean at most 1, so `P0(sup_t Λ_t ≥ 1/α) ≤ α`. Alarming when the posterior
+odds reach `π/((1−π)α)` therefore bounds the whole-run false-alarm rate with no calibration set.
+This holds for the true `Λ_t` only; a learned surrogate has no such property, hence T1.
+
 ## T3. Limits of earliness
 
-**T3a.** For any monitor with `P0(τ_a < ∞) ≤ α` and any fixed `t`:
+Here the test run is **independent** of the calibration runs (stronger than T1's
+exchangeability), and a run that ends before `t` is padded with an "ended" symbol.
+
+**T3a.** For any such monitor with `P0(τ_a < ∞) ≤ α` and any fixed `t`:
 `P1(τ_a ≤ t) ≤ α + TV(P0^t, P1^t)`.
 
-*Proof.* `A = {τ_a ≤ t}` is determined by the first `t` ticks. `P1^t(A) ≤ P0^t(A) + TV`, and
-`P0^t(A) ≤ P0(τ_a < ∞) ≤ α`. ∎
+*Proof.* Given the calibration set, `A = {τ_a ≤ t}` is an event of the first `t` ticks, so
+`P1^t(A) ≤ P0^t(A) + TV`. Average over calibration sets; `P(P0 run alarms) ≤ α`. ∎
 
-**T3b.** If failing runs have the law of successful runs up to a fixed onset `ν`, then
-`P1(τ_a < ν) ≤ α`: warnings before the onset are no more likely than false alarms.
-*Proof.* T3a with `t = ν−1`, where `TV = 0`. ∎
+This gives no number in practice: a classifier can only bound `TV` from below.
 
-A random or label-defined failure time `τ_f` cannot be substituted for `t` without a further
-argument.
+**T3b (no precursor, no early warning).** Suppose a failing run is a successful-law trace `x`
+up to an onset `ν`, with `ν` drawn **independently of `x`** (a failure that strikes without
+regard to what happened before). Then `P(τ_a < ν | failure) ≤ α`.
+
+*Proof.* Before `ν` the alarm time is that of `x`, so
+`P(τ_a < ν) = Σ_v P(ν=v) · P(τ_a(x) ≤ v−1) ≤ P0(τ_a < ∞) ≤ α`. ∎
+
+So warning before onset more often than the false-alarm rate is possible **only if the chance
+of failure onset depends on the observed history**: there has to be a precursor. The onset `ν`
+(when the trace starts to differ) is not the failure time `τ_f` (when the failure happens).
 
 So the information in the observed topics caps the lead. If the contacts change only when the
 object falls, no score on contacts warns earlier; a camera can only enlarge `TV`.
 
 ## T4. Never later than the hand-written rules
 
-Let each rule `j` have a signed margin `r_j(o_k)` (negative iff violated), scales `σ_j > 0`,
-`s_k = max_j −r_j(o_k)/σ_j`. The Boolean monitor fires at `τ_B = min{k : s_k > 0}`.
+**Assume** a causal score with `s_k > 0` exactly when the hand-written (Boolean) monitor reports
+a fault at tick `k`, boundary cases included. Its first fault is then `τ_B = min{k : s_k > 0}`.
 
 **(a)** If `q ≤ 0` then `τ_a ≤ τ_B` on **every** trace.
 *Proof.* At `τ_B`, `S_k ≥ s_k > 0 ≥ q`. ∎
@@ -71,12 +85,17 @@ Let each rule `j` have a signed margin `r_j(o_k)` (negative iff violated), scale
 **(b)** If `q > 0` then at least `⌊(n+1)α⌋` calibration successes violate a hand-written rule.
 *Proof.* `S_(m) > 0` puts at least `n−m+1 = ⌊(n+1)α⌋` scores above 0. ∎
 
-So either the calibrated monitor dominates the Boolean one, or the Boolean one already spends
-the whole false-alarm budget on successful runs.
+So either the calibrated alarm is never later than the Boolean one, or the Boolean one already
+faults on about an `α` share of the **calibration** successes. "Never later" is not "better":
+with `q < 0` it may raise more false alarms than the rules do (still at most `α`).
 
-**Scope.** Needs pointwise margins. The phase machine's counter checks (three-tick progress,
-step bound) are not pointwise, and they decide most current verdicts: give them windowed margins
-(minimum violation over the window; `k/m_i − 1` for a step bound) or leave them outside T4.
+**Building such a score.** A pointwise rule: `−r_j(o_k)/σ_j`, with margin `r_j` and scale
+`σ_j > 0`. The three-tick progress check: the minimum violation over the last three ticks. A
+step bound that fires on the `m_i`-th tick in a phase: `(c − m_i + ½)/m_i`, `c` being the ticks
+in the phase. These phase checks decide most current verdicts. The sign condition must be
+tested tick by tick against the engine's faults on recorded traces; the simulation here defines
+the Boolean rule as `s_k > 0` and so cannot test it.
+
 "Earlier than the rules" is not "before the failure".
 
 ## T5. A certificate for lead time (classical: conformal, on failures)
@@ -104,6 +123,7 @@ distance-to-successful-runs score without the spec.
 
 ## Novelty
 
-T1–T3 and T5 are known results. T4 is elementary. Possible contribution: the combination for
+T1, T2, T2b, T3a and T5 are textbook. T3b and T4 are short arguments of our own, not claimed
+as new results. Possible contribution: the combination for
 spec-structured scores over raw topics, plus the experiment. Not yet checked against the
 literature beyond FAIL-Detect (arXiv 2503.08558) and Lindemann et al. (arXiv 2211.01539).
