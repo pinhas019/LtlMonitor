@@ -64,14 +64,34 @@ Not read, close to our claim, to be read before any "nobody has done this":
 
 ## Evaluation trap
 
-[EgoOddball](https://arxiv.org/abs/2611.38981), 2026 (read): when successful runs
-end earlier than failed ones, a clock with no sensors can look like an early
-warning. On their frozen GR00T test, adding vision to state and action raised
-AUROC by only +.0035.
+[EgoOddball](https://arxiv.org/abs/2611.38981), Li et al., 2026 (read in full).
+It is not a new detector. It audits how failure monitors are scored: when
+successful runs end earlier than failed ones, a clock with no sensors can look
+like an early warning. Under one frozen GR00T policy, changing only the stop rule
+moved the clock's balanced accuracy from .500 to .965.
+
+| Their control | Our plan |
+|---|---|
+| Best score any clock can reach, from run lengths alone (Prop. 1) | Same quantity: `best_clock` in `experiments/clock_check.py` |
+| Clock passed through the detector's own calibration and alarm rule | Planned, not built |
+| Compare only runs still going at a common frame `L`; count the ones that ended | "Equal length" in [theory.md](theory.md). Their method came first; do not claim it |
+| Choose settings on one half of the test runs, score on the other | Not planned: our score is fixed before calibration and test (theory.md, Setup) |
+
+Also from the paper:
+
+- They report a cell only with at least five successes and five failures still
+  running.
+- Their largest test (1,248 simulated episodes, two tasks, cut at a quarter of
+  the horizon): adding a vision score to state and action raised AUROC by .0035,
+  below their .02 target.
+- Their target is the final outcome. They do not show a useful warning before
+  failure *onset*, and say that needs human-reviewed onset times.
+
+So the open part is warning before onset, at equal time, against a state
+baseline. We have not shown it either.
 
 Our real data: median success 13 s, median failure 20 s, ended by the operator.
-So the experiment compares runs cut to the same length, and runs a clock through
-the same calibration (see "Equal length" in [theory.md](theory.md)).
+Illustration only: successes and failures also come from different checkpoints.
 
 ## Not searched
 
