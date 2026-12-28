@@ -66,3 +66,10 @@ python3 paper/experiments/make_tables.py
 - Bib round 3 pass 1 (5a05a2b): contrasts fitted to the raw-topic spec, Related Work 1041 -> 934 words; Ogma's ROS 2 template checked (steps per message, no timer).
 - Bib round 3 pass 2 (cbef0de): AESOP (RSS 2024), slip-detection survey (IEEE Access 2020), ROSMonitoring for ROS 2 actions (FMAS 2026), each DOI-checked.
 - Bib round 3 pass 3 (9142359): claims re-read against sources; finite-trace rationale only in Formal Model; Related Work 882 words; RW TBDs tagged P2/P3/P4.
+
+## Claim definition: OOD (operator, 2026-12-28)
+
+- "OOD" means **heading to failure** (the policy is about to fail), not "a situation the policy never saw".
+- Reference distribution: successful executions. Score from the spec over raw topics only, split-conformal threshold, so the false-alarm rate is bounded. Early warning is **not** guaranteed; lead time is measured.
+- Not yet in `main.tex`, `ral_plan.tex` or code. Open: whether this becomes the headline claim.
+
