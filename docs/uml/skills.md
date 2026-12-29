@@ -52,10 +52,16 @@ classDiagram
     <<abstract>>
     +find(request) SpecResult
   }
+  class guided_spec {
+    <<module>>
+    +answer_schema(schema) dict
+    +build(skill, description, faults) dict
+    +write(skill, brief, schema, ask, check, attempts) tuple
+  }
   class LlmClient {
     <<abstract>>
     +model str
-    +complete_json(prompt) dict
+    +complete_json(prompt, schema) dict
   }
   class spec_gate {
     <<module>>
@@ -75,6 +81,8 @@ classDiagram
   SpecChain o-- SpecSource
   SpecSource <|-- FileSpecs
   SpecSource <|-- GeneratedSpecs
+  GeneratedSpecs <|-- GuidedSpecs
+  GuidedSpecs ..> guided_spec
   GeneratedSpecs o-- LlmClient
   LlmClient <|-- OpenAiChatClient
   FileSpecs ..> spec_gate
@@ -103,6 +111,7 @@ sequenceDiagram
     S->>L: the problems, please repair
     L-->>S: spec
   end
+  Note over S,L: guided: the model picks faults<br/>within a JSON schema, the node writes the spec
   S->>S: keep it in cache_dir
   H->>S: state: skill runs
   S->>M: /monitor/load_spec

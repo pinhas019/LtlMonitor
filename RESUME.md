@@ -15,19 +15,20 @@ Branch `backend/feat-skill-discovery`, off `dev`, **not pushed**. Version 1.1.0,
 - New: `skills` section in the host config, `/monitor/skills`, `backend/skills_node.py`.
   Read [docs/skills.md](docs/skills.md) first.
 - Checked live in the **built** robot image (real ROS and Spot, no mounts): ReLink's golden
-  catalogue, a fake orchestrator, a **scripted** model. A two-step recipe got SUCCESS then
+  catalogue, a fake orchestrator, a scripted model; then again with this branch's source mounted
+  and a **real local model** (llama.cpp, Qwen3.5-4B). A two-step recipe got SUCCESS then
   FAILURE; a skill announced at run time got SUCCESS, and FAILURE when it hung. ReLink's real
   `Orchestrator` class (pc `2c9d86b3`), run offline, is read correctly: recipe, direct goal,
   pause, abort. Not run: ReLink's live graph.
-- **No cloud model has written a spec yet.** A local Qwen3.5-4B never passed the gate (one or
-  two slips left after 4 attempts), so how often a real model passes is unknown.
+- **The model is local, on llama.cpp** (operator's call, 2026-12-29). Free-form writing (`generated`)
+  passes 1 of 6 with Qwen3.5-4B, so the new `guided` source has it only pick faults: 18 of 18, about
+  5 s each. Numbers and limits: [docs/skills.md](docs/skills.md). No cloud model was tried.
 - Existing bugs fixed on the way: `terminal: SUCCESS` was lost when the last phase ended on
   that tick; `spec_status` said ok for an automaton that could not be built; a pushed spec
   kept the pause and the result of the run before.
-- **Next:** pick the provider and put its key in place; push and open the PR; tag v1.1.0; then in
-  ReLink the config's `pc/skill_monitor.yaml` (+ its schema) and the pc's `releases.lock` pin.
-  `/orch/state` is not in ReLink's interfaces contract today, and whether Thor can reach the
-  provider is unknown.
+- **Next:** push and open the PR; tag v1.1.0; then in ReLink the config's `pc/skill_monitor.yaml`
+  (+ its schema), the pc's `releases.lock` pin, and a llama.cpp server on Thor: tasm's own (LoRA
+  off per request) or a second one. `/orch/state` is not in ReLink's interfaces contract today.
   The tablet does not show `/monitor/skills`: ReLink's `monitor_gw.py` forwards only the
   verdict, manifest and adapter.
 
