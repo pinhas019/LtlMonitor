@@ -717,7 +717,14 @@ def test_a_mistyped_fault_category_does_not_abort_the_mission():
     assert api.validate_verdict(v) == []
 
 
-def test_a_pushed_spec_with_a_fault_category_this_build_cannot_grade_is_rejected():
+@pytest.fixture
+def engine(monkeypatch):
+    """The automaton engine (Spot) is not in the test image: a push needs a stand-in."""
+    monkeypatch.setattr(monitor_node, "MultiMonitor", lambda *_a, **_k: FakeMulti([]))
+    monkeypatch.setattr(monitor_node, "_print_formula_table", lambda *_a: None)
+
+
+def test_a_pushed_spec_with_a_fault_category_this_build_cannot_grade_is_rejected(engine):
     """The rung is deliberately mild, so the loudness has to live at load time -- where
     the author can still see the name they mistyped."""
     node = a_node()
@@ -739,6 +746,30 @@ def test_a_pushed_spec_with_a_fault_category_this_build_cannot_grade_is_rejected
     }])
     node.load_spec_callback(ros_stub.Message(json.dumps(good)))
     assert json.loads(node.publishers[api.SPEC_STATUS].sent[-1])["ok"] is True
+
+
+def test_a_spec_in_the_documented_envelope_starts_a_new_run_with_nothing_left_of_the_last(engine):
+    node = a_node()
+    node.paused, node.halted, node._terminal, node._has_data = True, True, "FAILURE", True
+    payload = api.build_load_spec(spec=a_spec(skill_name="Next"), source="generated:m")
+    node.load_spec_callback(ros_stub.Message(json.dumps(payload)))
+    assert json.loads(node.publishers[api.SPEC_STATUS].sent[-1])["ok"] is True
+    assert node.spec.skill_name == "Next"
+    assert (node.paused, node.halted, node._terminal, node._has_data) == (False, False, None, False)
+    assert json.loads(node.publishers[api.MONITOR_STATUS].sent[-1])["state"] == "running"
+
+
+def test_a_spec_whose_automaton_cannot_be_built_is_refused_and_changes_nothing(monkeypatch):
+    node = a_node()
+    before = node.spec, node.multi
+
+    def broken(*_a, **_k):
+        raise ValueError("syntax error")
+    monkeypatch.setattr(monitor_node, "MultiMonitor", broken)
+    node.load_spec_callback(ros_stub.Message(json.dumps(api.build_load_spec(spec=a_spec(skill_name="Next")))))
+    status = json.loads(node.publishers[api.SPEC_STATUS].sent[-1])
+    assert status["ok"] is False and "syntax error" in status["problems"][0]
+    assert (node.spec, node.multi) == before
 
 
 # =============================================================================

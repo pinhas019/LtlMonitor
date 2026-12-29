@@ -1019,14 +1019,21 @@ class LtlMonitorNode(Node):
         except Exception as exc:
             self._spec_status(False, [f"not valid JSON: {exc}"])
             return
+        # docs/api.md wraps the spec in an envelope; the legacy wire carries it bare.
+        source = "pushed"
+        if isinstance(data, dict) and isinstance(data.get("spec"), dict):
+            data, source = data["spec"], str(data.get("source") or source)
+        if not isinstance(data, dict):
+            self._spec_status(False, ["the spec is not a JSON object"])
+            return
         problems = self.validate_spec(data)
         if problems:
             self.get_logger().warn(f"Rejected pushed spec: {problems}")
             self._spec_status(False, problems, data.get("skill_name", ""))
             return
         self.get_logger().info(f"Accepted pushed spec '{data.get('skill_name','')}'")
-        self.reload_specs(spec_data=data)
-        self._spec_status(True, [], data.get("skill_name", ""))
+        error = self.reload_specs(spec_data=data, source=source)
+        self._spec_status(error is None, [error] if error else [], data.get("skill_name", ""))
 
     def validate_spec(self, data: dict) -> list[str]:
         """Problems that make a spec unrunnable here. Schema checks only happen once
@@ -1117,37 +1124,43 @@ class LtlMonitorNode(Node):
         self.active_skill_label = label
         self.reload_specs(skill_path)
 
-    def reload_specs(self, formulas_path: str | None = None, spec_data: dict | None = None):
+    def reload_specs(self, formulas_path: str | None = None, spec_data: dict | None = None,
+                     source: str = "pushed") -> str | None:
+        """Load a spec as a new run. Returns why it could not, and then changes nothing."""
         if spec_data is not None:
             # Pushed over the load_spec topic: there is no file, and adopting one would
             # make the file watcher immediately reload over the top of it.
             self.get_logger().info("Reloading from pushed spec...")
-            spec = spec_from_dict(spec_data)
-            self.formulas_file = None
+            path, spec = None, spec_from_dict(spec_data)
         else:
             path = manifest_mod.resolve_spec_path(formulas_path or self.formulas_file)
             self.get_logger().info(f"Reloading formulas and AP specs from {path}...")
             spec = load_formulas_from_file(path)
-            self.formulas_file = path
-            if os.path.exists(path):
-                self.last_mtime = os.path.getmtime(path)
-        self.spec = spec
-        self.has_phases = bool(spec.execution_phases)
         try:
-            self.multi = MultiMonitor(
+            multi = MultiMonitor(
                 spec.all_formulas,
                 names=spec.all_names,
                 failure_modes=spec.build_failure_mode_infos(),
             )
         except Exception as exc:
             self.get_logger().error(f"Failed to build reloaded automaton: {exc}")
-            return
+            return f"the automaton cannot be built: {exc}"
+        self.spec, self.multi, self.formulas_file = spec, multi, path
+        self.has_phases = bool(spec.execution_phases)
+        if path is not None and os.path.exists(path):
+            self.last_mtime = os.path.getmtime(path)
 
         self.prev_statuses = dict(self.multi.statuses())
         self.step_idx = 0
+        # A new run: nothing of the last one may survive, its result and a pause included.
+        # The ledger keeps the tick stream, as in `_reset_for_new_skill`.
         self.halted = False
+        self.paused = False
+        self._terminal = None
+        self._has_data = False
         self._phase_fault = None
         self._reported_faults.clear()
+        self.ledger.reset()
         self._reset_phase_state()
 
         # Print new skill header and formulas/automaton table to stdout
@@ -1159,13 +1172,14 @@ class LtlMonitorNode(Node):
         print(f"{BOLD}{'─' * 64}{RESET}")
 
         _print_step_block("init", self.multi, {}, "Idle")
-        self.publish_manifest("pushed" if spec_data is not None else None)
+        self.publish_manifest(source if spec_data is not None else None)
         # A reload clears `halted` above, so a monitor that was idle is watching again.
         # Announced for the same reason the manifest is republished here: the console
         # is being told this is a different run, and "which spec" without "and it is
         # running again" leaves the previous state on the pane.
         self._set_run_state("running", "spec loaded")
         self.get_logger().info("Monitor reset successfully with new specs.")
+        return None
 
     def _update_phase_state(
         self, observation: dict[str, bool]
