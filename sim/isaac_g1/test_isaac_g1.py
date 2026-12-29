@@ -71,6 +71,8 @@ def test_sensors_name_no_robot_link():
 
 def test_no_host_specific_path_or_address_in_code():
     for path in glob.glob(os.path.join(HERE, "**", "*"), recursive=True):
+        if os.sep + "cluster" + os.sep in path:  # the one place for cluster defaults
+            continue
         if path.endswith((".py", ".sh", ".def", ".yaml")) and path != os.path.abspath(__file__):
             text = open(path, encoding="utf-8").read()
             assert not re.search(r"/home/\w|/scratch|132\.7\d\.", text), path

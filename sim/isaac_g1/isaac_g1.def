@@ -1,5 +1,4 @@
-# Isaac Sim + this app in one image. Build ONLY on the cluster, in a job, from sim/:
-#   apptainer build --build-arg BASE_SIF=/path/isaac-sim_6.0.1.sif g1.sif isaac_g1/isaac_g1.def
+# Isaac Sim + this app in one image. Build ONLY on the cluster: cluster/job.sh does it.
 Bootstrap: localimage
 From: {{ BASE_SIF }}
 
@@ -16,3 +15,8 @@ From: {{ BASE_SIF }}
 
 %runscript
     exec /bin/bash {{ APP_DIR }}/isaac_g1/entrypoint.sh "$@"
+
+%test
+    # Fails the build if a file is missing or the image's Python cannot read the configs.
+    PYTHONPATH={{ APP_DIR }} /isaac-sim/python.sh -c \
+        'from isaac_g1 import config; import os; assert os.path.isfile(config.load()["env"]["map"])'

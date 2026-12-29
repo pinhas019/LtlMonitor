@@ -1,7 +1,8 @@
 # sim/isaac_g1: the MuJoCo G1 stack on Isaac Sim 6.0.1, one apptainer image, streamed over WebRTC
 
 Status (2026-12-29): step one, the G1 with sensors and the stream, is written but not yet run;
-see [README.md](README.md). The rest is plan. The image is built only on the cluster. Base: [`../mujoco_g1`](../mujoco_g1/README.md).
+see [README.md](README.md). The build and deploy job (`cluster/job.sh`) is
+written, tested only with stand-ins. The rest is plan. The image is built only on the cluster. Base: [`../mujoco_g1`](../mujoco_g1/README.md).
 
 ## Target (decided 2026-12-28): a cluster RTX 6000 Ada node, apptainer, one SIF for everyone
 
