@@ -38,7 +38,7 @@ from skill_monitor.describer.spec_source import SPEC_SOURCES
 INTERFACE = 1
 KEYS = {"interface", "adapter", "spec", "tick_hz", "inputs", "skills"}
 #: `skills` keys -> default; None = required.
-SKILLS_KEYS = {"source": None, "specs": None, "settle_s": 3.0, "retry_s": 300.0}
+SKILLS_KEYS = {"source": None, "specs": None, "settle_s": 3.0, "retry_s": 300.0, "hung_after_s": 60.0}
 
 
 def skills_problems(cfg) -> list:
@@ -51,7 +51,7 @@ def skills_problems(cfg) -> list:
         out.append("skills.specs: must be a list of at least one spec source")
     else:
         out += [p for s in specs for p in SPEC_SOURCES.problems(s)]
-    for key in ("settle_s", "retry_s"):
+    for key in ("settle_s", "retry_s", "hung_after_s"):
         value = cfg.get(key, SKILLS_KEYS[key])
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
             out.append(f"skills.{key}: {value!r} is not a number >= 0")

@@ -154,31 +154,54 @@ def _ap_values(spec, sensors: dict) -> dict:
             if (v := _value(spec_contract.rule_of(desc), sensors)) is not None}
 
 
-def _instead(formula: str) -> str:
-    """The usual repair of an inverted `G(!ap)` / `G(ap)`, spelled out."""
-    m = re.fullmatch(r"\s*G\s*\(\s*(!?)\s*\(?\s*(\w+)\s*\)?\s*\)\s*", formula)
-    if not m:
-        return ""
-    return f". Write G({'' if m.group(1) else '!'}{m.group(2)}) if that is what must always hold, else remove it"
+def _samples(schema: dict, scene: str):
+    """(what is special, sensors) of healthy robots in a scene: the usual one, then one per
+    value the schema lists under `normal`. A default alone misleads: a planner defaults to
+    MANUAL, and a rule that forbids AUTOMATIC would look sound."""
+    usual = scene_values(schema, scene)
+    yield "", usual
+    for key, meta in schema.items():
+        for value in (meta.get("normal") if isinstance(meta, dict) else None) or []:
+            if value != usual.get(key):
+                yield f" with {key} = {value!r}, which is normal,", {**usual, key: value}
+
+
+def _opposite(formula: str) -> str:
+    inner = re.fullmatch(r"\s*G\s*\((.*)\)\s*", formula, re.DOTALL).group(1).strip()
+    bare = re.fullmatch(r"!\s*\(?\s*(\w+)\s*\)?", inner)
+    return bare.group(1) if bare else f"!({inner})" if not re.fullmatch(r"\w+", inner) else f"!{inner}"
 
 
 def _not_nominal(spec, schema) -> list[str]:
+    everything = dict.fromkeys(spec["atomic_propositions"], False)
+    healthy = [(f"{when}{special}", aps, {**everything, **aps})
+               for scene, when in (("started", "has started the skill"), ("succeeded", "has just succeeded"))
+               for special, sensors in _samples(schema, scene) for aps in [_ap_values(spec, sensors)]]
+
+    def broken(body, in_formula):
+        """The first healthy robot that breaks `body`. An automaton reads an undecided
+        proposition as False; a phase guard skips it."""
+        return next((when for when, aps, padded in healthy
+                     if _value(body, padded if in_formula else aps) is False), None)
+
     out, told = [], set()
-    for scene, when in (("started", "has just started the skill"), ("succeeded", "has finished the skill successfully")):
-        aps = _ap_values(spec, scene_values(schema, scene))
-        # The automaton reads an undecided proposition as False; a phase guard skips it.
-        in_formula = {**dict.fromkeys(spec["atomic_propositions"], False), **aps}
-        why = f"for a healthy robot that {when}; the rule is inverted, too strict, or reads a field that is null"
-        for section in ("ltl_formulas", "named_failure_modes"):
-            for entry in spec.get(section) or []:
-                body = _always(entry["formula"])
-                if body is not None and entry["formula"] not in told and _value(body, in_formula) is False:
-                    told.add(entry["formula"])
-                    out.append(f"'{entry.get('name')}' = {entry['formula']} is violated {why}"
-                               + _instead(entry["formula"]))
-        for phase in spec.get("execution_phases") or []:
-            if phase.get("invariant") and _value(phase["invariant"], aps) is False:
-                out.append(f"the invariant of phase '{phase.get('phase')}' is false {why}")
+    for section in ("ltl_formulas", "named_failure_modes"):
+        for entry in spec.get(section) or []:
+            formula = entry["formula"]
+            body = _always(formula)
+            if body is None or formula in told or (when := broken(body, True)) is None:
+                continue
+            told.add(formula)
+            if all(_value(body, aps) is None for _, aps, _ in healthy):
+                hint = "It reads a field that may be null, which counts as false: allow for `is None` in the rule"
+            elif broken(f"not ({body})", True) is None:
+                hint = f"It is inverted: write G({_opposite(formula)})"
+            else:
+                hint = "It does not always hold: remove it"
+            out.append(f"'{entry.get('name')}' = {formula} is violated for a healthy robot that {when}. {hint}")
+    for phase in spec.get("execution_phases") or []:
+        if phase.get("invariant") and (when := broken(phase["invariant"], False)):
+            out.append(f"the invariant of phase '{phase.get('phase')}' is false for a healthy robot that {when}")
     ends = {end: (spec.get(end) or {}).get("condition") for end in ("terminal_success", "terminal_failure")}
     started = _ap_values(spec, scene_values(schema, "started"))
     out += [f"{end} already holds when the skill has just started" for end, c in ends.items() if _value(c, started)]
@@ -194,16 +217,17 @@ def _incomplete(spec) -> list[str]:
                   if not (spec.get(end) or {}).get("condition")]
 
 
-def problems(spec: dict, schema: dict, compile_formula=None) -> list[str]:
+def problems(spec: dict, schema: dict, compile_formula=None, by_hand: bool = False) -> list[str]:
     """Everything wrong with `spec` on a robot with `schema` ({key: {doc, default, ...}});
     [] = it may run. `compile_formula(formula)` raises on a formula the engine cannot build;
-    it is injected because the engine (Spot) is not installed everywhere. Never raises."""
+    it is injected because the engine (Spot) is not installed everywhere. `by_hand` leaves out
+    the two checks that second-guess the author (honest, nominal). Never raises."""
     try:
         found = (_incomplete(spec) + _undecidable(spec) + unsafe_expressions(spec)
                  + spec_contract.validate(spec, schema) + manifest.fault_category_problems(spec))
         if found:
             return found                      # the checks below read a spec that is well formed
-        found = _unseen_literals(spec, schema) + _not_nominal(spec, schema)
+        found = [] if by_hand else _unseen_literals(spec, schema) + _not_nominal(spec, schema)
         for section in ("ltl_formulas", "named_failure_modes"):
             for entry in spec.get(section) or []:
                 try:

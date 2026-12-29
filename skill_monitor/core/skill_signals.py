@@ -29,9 +29,8 @@ RUN_KEYS = {
     "skill_success": ("bool, True once the run finished and the skill reported success. "
                       "Meaningful only together with skill_ended.", False),
     "skill_cause": ("string, why the run finished, in the skill's words; '' while it runs.", ""),
-    "skill_elapsed_s": ("float, seconds since the run started, paused time taken out.", 0.0),
-    "skill_unchanged_s": ("float, seconds since anything in the running skill's own status last "
-                          "changed. Grows while a skill hangs; 0.0 while paused.", 0.0),
+    "skill_hung": ("bool, True when nothing in the running skill's own status has changed for "
+                   "longer than this robot allows.", False),
 }
 SCENES = {
     "started": {"skill_running": True, "skill_ended": False, "skill_success": False},
@@ -65,8 +64,8 @@ def visible(schema: dict, skill: str) -> dict:
 
 
 class SkillSignals:
-    def __init__(self, source: SkillSource, clock=time.monotonic):
-        self.source = source
+    def __init__(self, source: SkillSource, clock=time.monotonic, hung_after_s: float = 60.0):
+        self.source, self._hung_after_s = source, hung_after_s
         self._clock = clock
         self._fields: dict[str, list] = {}      # key -> distinct values seen, oldest first
         self._last = None
@@ -109,11 +108,11 @@ class SkillSignals:
         run = self.source.run
         out = {k: default for k, (_, default) in RUN_KEYS.items()}
         if run is not None:
-            still = run.running and not run.paused
+            quiet = self._clock() - self._changed_at
             out.update(
                 skill_running=run.running, skill_paused=run.paused, skill_ended=run.ended,
-                skill_success=run.success, skill_cause=run.cause, skill_elapsed_s=run.elapsed_s,
-                skill_unchanged_s=round(self._clock() - self._changed_at, 1) if still else 0.0)
+                skill_success=run.success, skill_cause=run.cause,
+                skill_hung=run.running and not run.paused and quiet > self._hung_after_s)
         out.update(dict.fromkeys(self._fields))
         for skill in self.source.skills():
             now = flatten(self.source.status(skill), prefix_of(skill))

@@ -633,7 +633,7 @@ def main():
         from skill_monitor.backend.adapters.skill_aware import SkillAwareAdapter
         from skill_monitor.core.skill_source import SKILL_SOURCES
         adapter = SkillAwareAdapter(adapter, SKILL_SOURCES.create(skills["source"]),
-                                    stale_after=args.stale_after)
+                                    stale_after=args.stale_after, hung_after_s=skills["hung_after_s"])
 
     rclpy.init(args=sys.argv)
     node = GenericClientNode(adapter, args.api_url, args.model)

@@ -373,7 +373,7 @@ how the frontend renders a sensor table for a robot it has never heard of.
   "doc": "The real TRAV-metric-map G1 …",
   "tick_hz": 1.0,
   "warnings": [],
-  "schema": {"min_range": {"doc": "float, metres…", "default": 10.0}},
+  "schema": {"min_range": {"doc": "float, metres…", "default": 10.0, "normal": [1.0]}},
   "sources": [{"id": "points", "topic": "/depth_anything/points",
                "type": "sensor_msgs/msg/PointCloud2",
                "expected_hz": 15.0, "max_age_s": 0.5,
@@ -388,6 +388,10 @@ integer tick threshold it resolved to, so the number exists in exactly one place
 read off the wire.
 
 ---
+
+`normal` (optional) lists other values a healthy robot shows; generated specs are checked
+against them. With a `skills` section the schema also holds the skills' own fields, and the
+manifest is published again whenever a new one appears.
 
 ## `/monitor/manifest` *(latched)* — monitor → everyone
 

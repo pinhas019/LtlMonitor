@@ -17,9 +17,9 @@ from skill_monitor.core.skill_source import SkillSource
 
 class SkillAwareAdapter(SensorAdapter):
     def __init__(self, robot: SensorAdapter, source: SkillSource, stale_after: float = 2.0,
-                 clock=time.monotonic):
+                 clock=time.monotonic, hung_after_s: float = 60.0):
         self.robot, self.source = robot, source
-        self.signals = SkillSignals(source, clock)
+        self.signals = SkillSignals(source, clock, hung_after_s)
         self.on_schema = lambda: None
         self._clock, self._stale_after = clock, stale_after
         self._fresh = Freshness([SOURCE_ID], stale_after=stale_after, clock=clock)

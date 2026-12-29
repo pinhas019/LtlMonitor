@@ -17,7 +17,7 @@ from skill_monitor.core.skill_source import SKILL_SOURCES
 from skill_monitor.describer.llm_client import LLM_CLIENTS, LlmUnavailable, OpenAiChatClient
 from skill_monitor.describer.spec_source import SPEC_SOURCES, GeneratedSpecs, SpecChain
 
-SOURCE_CFG = {"kind": "orchestrator", "catalogue": "/test/catalogue", "state": "/test/state"}
+SOURCE_CFG = {"kind": "orchestrator", "catalogue": "/test/catalogue", "state": "/test/state", "handover_s": 0}
 LLM_CFG = {"kind": "openai_chat", "url": "https://llm.test/v1", "model": "m1"}
 
 
@@ -32,13 +32,15 @@ def catalogue(*names):
 def state(skill=None, elapsed=1.0, *, steps=None, index=0, views=None, outcome=None, paused=False, recipe="r"):
     steps = steps or ([skill] if skill else [])
     return {"recipe": recipe, "running": skill is not None, "paused": paused, "step_index": index,
-            "steps": [{"skill": s, "params": {}, "elapsed_s": elapsed} for s in steps],
+            "steps": [{"skill": s, "params": {}, "elapsed_s": elapsed, "cause": "arrived" if i < index else "",
+                       "state": "ok" if i < index else "running" if i == index else "pending"}
+                      for i, s in enumerate(steps)],
             "outcome": outcome,
             "skills": {n: {"status": s} for n, s in (views or {}).items()}}
 
 
-def a_source(*names):
-    src = SKILL_SOURCES.create(SOURCE_CFG)
+def a_source(*names, **injected):
+    src = SKILL_SOURCES.create(injected.pop("cfg", SOURCE_CFG), **injected)
     src.on_message("catalogue", catalogue(*(names or ("navigate", "pick_place"))))
     return src
 
@@ -82,6 +84,32 @@ def test_a_run_is_followed_through_a_recipe_a_pause_and_its_end():
     assert src.run.ended and src.run.success and src.run.cause == "held"
 
 
+def test_a_finished_recipe_step_is_seen_to_end_before_the_next_begins():
+    clock = Clock()
+    src = a_source(cfg={**SOURCE_CFG, "handover_s": 2.0}, clock=clock)
+    steps = ["navigate", "pick_place"]
+    src.on_message("state", state("navigate", 5.0, steps=steps))
+    src.on_message("state", state("pick_place", 0.0, steps=steps, index=1))
+    assert (src.run.skill, src.run.ended, src.run.success, src.run.cause) == ("navigate", True, True, "arrived")
+    clock.t += 1
+    src.on_message("state", state("pick_place", 1.0, steps=steps, index=1))
+    assert src.run.skill == "navigate"
+    clock.t += 1
+    src.on_message("state", state("pick_place", 2.0, steps=steps, index=1))
+    assert (src.run.skill, src.run.running, src.run.seq) == ("pick_place", True, 2)
+
+
+def test_a_step_waiting_for_its_inputs_is_not_running_and_a_replaced_task_did_not_succeed():
+    src = a_source()
+    waiting = state("navigate", 0.0, paused=True)
+    waiting["steps"][0]["state"] = "pending"
+    src.on_message("state", waiting)
+    assert src.run is None
+    src.on_message("state", state("navigate", 3.0, recipe="a"))
+    src.on_message("state", {**state("pick_place", 0.0, recipe="b"), "running": False, "steps": []})
+    assert src.run.ended and not src.run.success and src.run.cause == "replaced or aborted"
+
+
 def test_the_same_goal_again_is_a_new_run():
     src = a_source()
     src.on_message("state", state("navigate", 9.0))
@@ -108,14 +136,16 @@ def test_a_skills_status_fields_become_keys_before_it_runs():
 
 def test_a_field_that_disappears_reads_null_and_a_hang_is_visible():
     src, clock = a_source(), Clock()
-    sig = SkillSignals(src, clock)
+    sig = SkillSignals(src, clock, hung_after_s=5.0)
     src.on_message("state", state("navigate", 1.0, views={"navigate": {"distance_m": 4.0}}))
     sig.update()
-    clock.t += 7
-    assert sig.values()["skill_unchanged_s"] == 7.0
+    clock.t += 5
+    assert sig.values()["skill_hung"] is False
+    clock.t += 1
+    assert sig.values()["skill_hung"] is True
     src.on_message("state", state("navigate", 8.0, views={"navigate": {}}))
     sig.update()
-    assert sig.values()["navigate__distance_m"] is None and sig.values()["skill_unchanged_s"] == 0.0
+    assert sig.values()["navigate__distance_m"] is None and sig.values()["skill_hung"] is False
 
 
 # -- the gate ---------------------------------------------------------------------------------
@@ -162,15 +192,18 @@ def test_a_sound_spec_passes_the_gate():
 
 @pytest.mark.parametrize("spec, needle", [
     # what a real model wrote on 2026-12-29: a fault whenever the robot is safe
-    (a_spec(named_failure_modes=mode("G(!upright)")), "Write G(upright)"),
+    (a_spec(named_failure_modes=mode("G(!upright)")), "write G(upright)"),
     (a_spec(execution_phases=[{"phase": "Run", "invariant": "not upright"}]), "invariant of phase 'Run'"),
     # true at the start, broken by a normal end
-    (a_spec(named_failure_modes=mode("G(active)")), "finished the skill successfully"),
+    (a_spec(named_failure_modes=mode("G(active)")), "has just succeeded"),
     (a_spec(terminal_success={"condition": "upright"}), "terminal_success already holds"),
     (a_spec(terminal_success={"condition": "done or gave_up"}), "although the skill failed"),
     (a_spec(terminal_failure={"condition": "done or gave_up"}), "although the skill succeeded"),
     (with_ap("near", "True when navigate__distance_m < 5. Near.", named_failure_modes=mode("G(near)")), "null"),
     (with_ap("p", "True when navigate__phase == 'driving'. Drives."), "never reported"),
+    # a default is not the only normal value: neither rule may pass, nor be "repaired" into the other
+    (with_ap("auto", "True when nav_mode == 'AUTOMATIC'. x", named_failure_modes=mode("G(auto)")), "remove it"),
+    (with_ap("auto", "True when nav_mode == 'AUTOMATIC'. x", named_failure_modes=mode("G(!auto)")), "remove it"),
     (with_ap("p", "The robot looks calm."), "has no rule"),
     (with_ap("p", "True when ().__class__.__bases__. x"), "uses Attribute"),
     (with_ap("p", "True when navigate__phase is 'idle'. x"), "use =="),
@@ -405,6 +438,20 @@ def test_a_hand_written_spec_comes_first(tmp_path, monkeypatch):
     assert chain.find(a_request()).origin == "file:formulas_navigate.json" and model.prompts == []
 
 
+def test_a_refused_hand_written_spec_is_reported_and_not_replaced(tmp_path, monkeypatch):
+    import skill_monitor
+    (tmp_path / "specs").mkdir()
+    path = tmp_path / "specs" / "formulas_navigate.json"
+    monkeypatch.setattr(skill_monitor, "_cli_config_dir", tmp_path)
+    chain = SpecChain([SPEC_SOURCES.create({"kind": "files"}), generated(tmp_path, FakeModel(a_spec()))])
+    path.write_text(json.dumps(with_ap("p", "True when no_such_field > 1. x")), encoding="utf-8")
+    refused = chain.find(a_request())
+    assert "no_such_field" in refused.problems[0] and refused.origin.startswith("file:")
+    # the author knows of a phase this robot has not shown yet
+    path.write_text(json.dumps(with_ap("p", "True when navigate__phase == 'docking'. x")), encoding="utf-8")
+    assert chain.find(a_request()).problems == ()
+
+
 class Reply(io.BytesIO):
     def __enter__(self):
         return self
@@ -457,6 +504,8 @@ def test_the_skills_section_is_valid_and_gets_its_defaults():
     ({"source": None}, "skills.source"),
     ({"source": {**SOURCE_CFG, "kind": "nope"}}, "'nope' is not one of"),
     ({"source": {**SOURCE_CFG, "state": "relative"}}, "absolute topic"),
+    ({"source": {**SOURCE_CFG, "handover_s": "2"}}, "handover_s"),
+    ({"hung_after_s": -1}, "hung_after_s"),
     ({"specs": []}, "at least one"),
     ({"specs": [{"kind": "generated", "cache_dir": "/x"}]}, "missing 'llm'"),
     ({"specs": [{"kind": "generated", "cache_dir": "/x", "llm": LLM_CFG, "client": 1}]}, "unknown key 'client'"),
