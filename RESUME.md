@@ -26,9 +26,15 @@ Branch `backend/feat-skill-discovery`, off `dev`, **not pushed**. Version 1.1.0,
 - Existing bugs fixed on the way: `terminal: SUCCESS` was lost when the last phase ended on
   that tick; `spec_status` said ok for an automaton that could not be built; a pushed spec
   kept the pause and the result of the run before.
-- **Next:** push and open the PR; tag v1.1.0; then in ReLink the config's `pc/skill_monitor.yaml`
-  (+ its schema), the pc's `releases.lock` pin, and a llama.cpp server on Thor: tasm's own (LoRA
-  off per request) or a second one. `/orch/state` is not in ReLink's interfaces contract today.
+- **It has its own llama.cpp server**, not tasm's (operator's call): `deploy/Dockerfile.llm`. Both
+  built images ran together on the dev PC, including the model leaving the GPU and coming back.
+  Not run on Thor or any aarch64 machine.
+- **Next:** push and open the PR; tag v1.1.0; then ReLink. Config: a `skills` section in
+  `pc/skill_monitor.yaml`, a component `skill_llm` in `pc/external_components.yaml` with its
+  `pc/skill_llm.yaml`, and their schemas. pc: the image `deploy/Dockerfile.llm` in the Jetson profile,
+  the `releases.lock` pin, and a `gpu` switch in `lib/external.py`, whose fixed container has no GPU
+  today. The model file goes to `var/pc/trav_skill_llm/`. `/orch/state` is not in ReLink's
+  interfaces contract today.
   The tablet does not show `/monitor/skills`: ReLink's `monitor_gw.py` forwards only the
   verdict, manifest and adapter.
 

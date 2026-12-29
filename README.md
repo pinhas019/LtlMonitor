@@ -33,7 +33,7 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 | `skill_monitor/specs/` | The specs. Reach them with `skill_monitor.spec_path("g1")`. `specs/descriptions/` holds the plain-text skill descriptions and sensor schemes they are written from. | — |
 | `skill_monitor/sim/` | Recorded episodes replayed as topics, the monitor evaluated over them, and the episode viewer ([docs/black_box_episodes.md](docs/black_box_episodes.md)). | core |
 | `tests/` | Pure-python, no ROS, no hardware. | all |
-| `deploy/` | One Dockerfile per service (monitor, evaluator, clock, gateway, supervisor, describer, skill center, test) and the compose stacks. | — |
+| `deploy/` | One Dockerfile per service (monitor, evaluator, clock, gateway, supervisor, describer, skill center, test), one for the local model that writes specs (`Dockerfile.llm`, [docs/skills.md](docs/skills.md)), and the compose stacks. | — |
 | `sim/` | MuJoCo + Nav2 verification harness. | — |
 
 The split that matters: **adapter = per embodiment, spec = per skill.** Two skills

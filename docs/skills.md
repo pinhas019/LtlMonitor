@@ -37,7 +37,7 @@ skills:
       attempts: 3                  # how often the model is asked
       llm:
         kind: openai_chat          # the OpenAI chat-completions protocol, which llama.cpp speaks
-        url: http://127.0.0.1:<port>/v1
+        url: http://127.0.0.1:8013/v1
         model: Qwen3.5-4B-Q4_K_M   # a label for llama.cpp; part of a kept spec's identity
         timeout_s: 120
         options:                   # merged into the request body
@@ -45,7 +45,7 @@ skills:
           max_tokens: 1500
           chat_template_kwargs: {enable_thinking: false}
   settle_s: 3
-  retry_s: 300                     # ask again after the model could not be reached
+  retry_s: 30                      # ask again after the model could not be reached (default 300)
   hung_after_s: 60                 # a running skill whose status stands still this long has hung
 ```
 
@@ -58,14 +58,33 @@ Another host, spec source or model protocol is one registered class (`SKILL_SOUR
 
 ## The local model: llama.cpp
 
-Any `llama-server` works; no key, no internet. Specs are written when a skill appears and then
-kept, so the server is idle afterwards and may be stopped.
+The monitor has its **own** server, so no other program waits for it: `deploy/Dockerfile.llm`,
+llama.cpp's CUDA server for x86_64 and aarch64, pinned by digest. No key, no internet. Its input is one
+flat YAML file; every `key: value` is llama-server's flag `--key value`, and `key: true` a bare `--key`.
+
+```yaml
+model: /data/Qwen3.5-4B-Q4_K_M.gguf
+host: 127.0.0.1                    # this machine only: the server has no key
+port: 8013                         # = the port in llm.url
+ctx-size: 4096                     # the navigation profile's prompt is about 2000 tokens
+parallel: 1
+n-gpu-layers: 99
+sleep-idle-seconds: 300            # then the model leaves the GPU; the next request loads it again
+no-ui: true
+```
 
 ```bash
-docker run -d --rm --name <name> --gpus all --read-only --tmpfs /tmp -v <models dir>:/models:ro \
-  -p 127.0.0.1:<port>:8080 ghcr.io/ggml-org/llama.cpp:server-cuda \
-  -m /models/<model>.gguf --host 0.0.0.0 --port 8080 -ngl 99 -c 4096 --parallel 1
+docker build -f deploy/Dockerfile.llm -t skill-monitor/llm .
+docker run --rm --network host --gpus all -v <model dir>:/data \
+  -v "$PWD/llm.yaml:/etc/skill_monitor/llm.yaml:ro" skill-monitor/llm      # Jetson: --runtime nvidia
 ```
+
+Put the model file in `/data` once. **Do not add `model-url` next to a file placed by hand:** with
+internet, llama-server deletes that file and downloads it again. While the server still loads, a request
+fails and is repeated after `retry_s`, so set that to about 30 with a local server.
+
+Awake it holds about 3.2 GB of GPU memory, asleep almost none. Specs are kept, so it wakes only for a
+new or changed skill.
 
 **`guided` or `generated`.** With `generated` the model writes the whole spec. A 4B model cannot:
 it slips on the notation and repairs a spec by repeating it. With `guided` it only picks up to six
@@ -83,10 +102,6 @@ Measured with Qwen3.5-4B Q4_K_M on an RTX 3070 Ti (2026-12-29), over three skill
 The `generated` runs reused one random seed for every repair, so varying it may help a little.
 All 18 watch for a fall. None of their 17 distinct rules fires on the 118 recorded readings of
 the real G1 in `data/`, which show a healthy robot that hardly moves.
-
-**Sharing a server** whose LoRA adapter serves another program: switch the adapter off for these
-requests with `options: {lora: [{id: 0, scale: 0.0}]}`. A 4096 context is enough for the navigation
-profile (prompt about 2000 tokens). With one slot the other program waits about 5 s per new skill.
 
 ## What a generated spec must pass
 
