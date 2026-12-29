@@ -25,7 +25,7 @@ Layers are one-directional — `core` knows nothing about the layers above it.
 | directory | what lives here | may import |
 |---|---|---|
 | `skill_monitor/core/` | **Logic.** Büchi automata, the phase machine (`phase_machine.py`, shared by the live monitor and the episode runner), every prompt sent to a language model (`llm_prompt.py`), the spec-contract oracle, guard/geometry helpers. No ROS, no Tk, no network. | stdlib, spot |
-| `skill_monitor/backend/` | **ROS layer.** Monitor + evaluator nodes. | core |
+| `skill_monitor/backend/` | **ROS layer.** Monitor + evaluator nodes, and the skills node. | core; `skills_node.py` also describer |
 | `skill_monitor/backend/adapters/` | The declarative adapter (msg lookup + decoders) and the older hand-written ones. | core |
 | `skill_monitor/adapters/` | One JSON **descriptor per embodiment**: sensor schema + which topic field feeds which key. Data, not code. | — |
 | `skill_monitor/frontend/` | **Operator surface.** Skill Center control panel. | core (via ROS topics only) |
@@ -43,7 +43,7 @@ what keeps the engine unchanged across skills.
 ## The wire contract
 
 Everything a client needs is published as plain JSON on `/monitor/*` topics (tick,
-observation, verdict, adapter, manifest, command, load_spec, spec_status, status), so
+observation, verdict, adapter, manifest, command, load_spec, spec_status, status, skills), so
 nothing that watches a monitor has to import this package, share its filesystem, or
 know the skill. The names live in `core/api.py`; every payload is in
 [docs/api.md](docs/api.md). The manifests are latched, so a panel that connects
@@ -57,6 +57,12 @@ paths and a handful of named extractors (`quat_to_roll_pitch`, `min_range_points
 `stuck_streak`, …) cover the plumbing; anything needing real math is a named
 function in `core/adapter_spec.py`, not more JSON. It is validated on load — a step
 writing a key the schema does not declare fails immediately.
+
+## Following a robot's own skills
+
+A host that announces its skills needs no spec written by hand: with a `skills` section in
+the host config the monitor discovers them live, has a spec generated and checked for each,
+and judges whichever one runs. [docs/skills.md](docs/skills.md).
 
 ## Adding a skill on a system whose code you cannot see
 
@@ -129,21 +135,22 @@ This repo is standalone and names no robot's topics. A host integrates a **relea
   ```
 
   `python3 -m skill_monitor.host_config check host.yaml` validates it. Unknown keys or
-  slots, a wrong `interface`, and required slots left unbound are errors.
+  slots, a wrong `interface`, and required slots left unbound are errors. An optional
+  `skills` section follows the host's own skills ([docs/skills.md](docs/skills.md)).
 
 **One container** for hosts that run one container per component:
-`deploy/Dockerfile.robot` (clock + evaluator + monitor `--passive`, started by
-`deploy/robot_entry.sh`). Input: the host config at `MONITOR_CONFIG`. Outputs: the
+`deploy/Dockerfile.robot` (clock + evaluator + monitor `--passive`, plus the skills node
+when configured, started by `deploy/robot_entry.sh`). Input: the host config at `MONITOR_CONFIG`. Outputs: the
 contract's topics, plus verdict records under `OUTPUT_DIR`. A config that does not
 validate stops the container before any node starts. It does not include the
 intervention supervisor: a zero Twist on `/cmd_vel` is not a stop where another node
 streams `/cmd_vel`.
 
 ```bash
-docker build -f deploy/Dockerfile.robot -t skill-monitor/robot:1.0.0 .
-# or straight from a release: docker build -f deploy/Dockerfile.robot https://github.com/pinhas019/LtlMonitor.git#v1.0.0
+docker build -f deploy/Dockerfile.robot -t skill-monitor/robot:1.1.0 .
+# or straight from a release: docker build -f deploy/Dockerfile.robot https://github.com/pinhas019/LtlMonitor.git#v1.1.0
 docker run --rm --network host -v "$PWD/host.yaml:/etc/skill_monitor/host.yaml:ro" \
-    -v "$PWD/data:/data" skill-monitor/robot:1.0.0
+    -v "$PWD/data:/data" skill-monitor/robot:1.1.0
 ```
 
 ## History
