@@ -86,6 +86,8 @@ importing the constant, not a sweep that a branch can forget.
 | `SPEC_STATUS` | `/monitor/spec_status` *(latched)* |
 | `RAW_ECHO_REQUEST` | `/monitor/raw_echo_request` |
 | `RAW_ECHO` | `/monitor/raw_echo` |
+| `MONITOR_STATUS` | `/monitor/status` *(latched)* |
+| `SKILLS` | `/monitor/skills` *(latched)* |
 
 Latched means `TRANSIENT_LOCAL`, depth 1, reliable: a client that connects mid-mission
 receives the last value immediately instead of waiting for a change that may never come.
@@ -403,11 +405,22 @@ engine was given, including fields this engine version does not itself understan
 
 ## `/monitor/load_spec` → `/monitor/spec_status` *(latched)*
 
-A whole spec in; then `{"ok": false, "problems": ["…"], "skill_name": "…"}`. Validated
+`{"spec": {…}, "source": "generated:<model>"}` in (a bare spec is accepted too); then `{"ok": false, "problems": ["…"], "skill_name": "…"}`. Validated
 against the schema last seen on `/monitor/adapter`. With no adapter on the graph only the
 structural half can be checked — an unknown sensor field and an unseen one are
 indistinguishable then, and refusing every spec until an adapter appears would break
-offline replay.
+offline replay. Rules and conditions may only compare names and constants. An accepted spec
+starts a new run and ends a pause; `ok` is true only once its automata are built.
+
+## `/monitor/skills` *(latched)* — skills node → everyone
+
+Only with a `skills` section in the host config ([skills.md](skills.md)).
+
+- `skills`: one row per skill the host announces: `name`, `state` (`generating` ｜ `ready` ｜
+  `failed`), `monitorable` (it has a spec to load now), `origin` (`file:…` or
+  `generated:<model>`), `problems`.
+- `run`: null before the first run, else `skill`, `seq`, `running`, `success`, `cause` and
+  `monitored`. **`monitored: false` = the skill executes and nothing judges it.**
 
 ## `/monitor/raw_echo_request` / `/monitor/raw_echo`
 

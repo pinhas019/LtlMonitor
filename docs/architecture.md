@@ -70,6 +70,7 @@ flowchart LR
 | `clock` | one per tier | [P1](packages/P1-clock.md) | pulses `/monitor/tick` and serves `/api/clock` — queryable and steppable with no ROS and no gateway present |
 | `evaluator` | robot | [P3](packages/P3-evaluator.md) | no clock → free-runs at its own `tick_hz` and marks the stream `clock: internal`; no monitor → still publishes |
 | `monitor` | robot (tier 1) and server (tier 2) | [P4](packages/P4-monitor.md) | idles, publishes its manifest, accepts a pushed spec |
+| `skills` | robot, only when the host config has a `skills` section | [skills.md](skills.md) | no host catalogue → reports no skills and pauses the monitor; no model → skills are `failed` with the reason, runs are not judged |
 | `supervisor` | robot | [P5](packages/P5-supervisor.md) | subscribes verdicts, enforces nothing until `enabled` |
 | `gateway` | server | [P6](packages/P6-gateway.md) | serves an empty API |
 | `frontend` | anywhere | [P7](packages/P7-frontend.md) | `--mock`: the whole UI with no ROS and no gateway |
@@ -87,7 +88,7 @@ stream. Two clocks driving one trace is the bug this rule prevents.
 |---|---|---|---|---|---|
 | **sensor schema** | key → prose + default, per robot family | integrator | `skill_monitor/adapters/nav_schema.json` | `/config/adapters/` | evaluator (validates `sensor_eval`), describer (prompt), monitor (validates a pushed spec — **via `/monitor/adapter`, not the file**), frontend (sensor table) |
 | **adapter descriptor** | topics → fields → keys, `tick_hz`, per-source health | integrator | `skill_monitor/adapters/<robot>.json` | `/config/adapters/` | **evaluator only**; its manifest travels on `/monitor/adapter` |
-| **skill spec** | APs, LTL, phases, terminals — per skill | describer or human | `skill_monitor/specs/formulas_<skill>.json` | `/config/specs/` | **monitor only**; its content travels on `/monitor/manifest` |
+| **skill spec** | APs, LTL, phases, terminals — per skill | describer or human | `skill_monitor/specs/formulas_<skill>.json` | `/config/specs/`; generated ones in the config's `cache_dir` | **monitor only**; its content travels on `/monitor/manifest`. The skills node hands the monitor each running skill's spec on `/monitor/load_spec` |
 | **AP rules** | `"True when <python expr>"` | — | inside the spec | — | evaluator executes them; `spec_contract` validates them against the schema |
 | **verdict records** | per-tick verdicts + episode fold | monitor | — | `/data/verdicts` | analysis, ablation |
 | **automaton renders** | `output/*.png` at spec load | monitor | — | `/data/output` | humans |
