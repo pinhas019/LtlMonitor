@@ -14,10 +14,13 @@ Branch `backend/feat-skill-discovery`, off `dev`, **not pushed**. Version 1.1.0,
 
 - New: `skills` section in the host config, `/monitor/skills`, `backend/skills_node.py`.
   Read [docs/skills.md](docs/skills.md) first.
-- Checked live in the robot image with real ROS and Spot, ReLink's golden catalogue, a fake
-  orchestrator and a **scripted** model: success, failure and a hang are told apart, and a
-  skill announced at run time is judged. **No cloud model has written a spec yet.** A local
-  Qwen3.5-4B never passed the gate (one or two slips left after 4 attempts).
+- Checked live in the **built** robot image (real ROS and Spot, no mounts): ReLink's golden
+  catalogue, a fake orchestrator, a **scripted** model. A two-step recipe got SUCCESS then
+  FAILURE; a skill announced at run time got SUCCESS, and FAILURE when it hung. ReLink's real
+  `Orchestrator` class (pc `2c9d86b3`), run offline, is read correctly: recipe, direct goal,
+  pause, abort. Not run: ReLink's live graph.
+- **No cloud model has written a spec yet.** A local Qwen3.5-4B never passed the gate (one or
+  two slips left after 4 attempts), so how often a real model passes is unknown.
 - Existing bugs fixed on the way: `terminal: SUCCESS` was lost when the last phase ended on
   that tick; `spec_status` said ok for an automaton that could not be built; a pushed spec
   kept the pause and the result of the run before.
@@ -25,6 +28,8 @@ Branch `backend/feat-skill-discovery`, off `dev`, **not pushed**. Version 1.1.0,
   ReLink the config's `pc/skill_monitor.yaml` (+ its schema) and the pc's `releases.lock` pin.
   `/orch/state` is not in ReLink's interfaces contract today, and whether Thor can reach the
   provider is unknown.
+  The tablet does not show `/monitor/skills`: ReLink's `monitor_gw.py` forwards only the
+  verdict, manifest and adapter.
 
 ---
 

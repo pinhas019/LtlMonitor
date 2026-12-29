@@ -9,6 +9,7 @@ parsed JSON message to `on_message`.
 from __future__ import annotations
 
 import json
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 
@@ -87,17 +88,26 @@ class OrchestratorSource(SkillSource):
     """A host with one orchestrator that latches two JSON documents:
 
     catalogue   {"skills": [{name, description, params, objects, ...}]}
-    state       {running, paused, recipe, step_index, steps: [{skill, params, elapsed_s}],
-                 outcome: {success, cause}, skills: {name: {status: {...}}}}
+    state       {running, paused, recipe, step_index, steps: [{skill, params, state, cause,
+                 elapsed_s}], outcome: {success, cause}, skills: {name: {status: {...}}}}
+                 (a step's state: pending | running | ok | failed | skipped)
 
     The state covers every way a skill is started (a direct goal, a recipe step), which a
     skill's own action topics do not.
+
+    In a recipe the next step starts the moment one ends. The ended run is held for
+    `handover_s`, so a monitor ticking slower than that still sees how it ended; the next
+    run begins after it.
     """
 
     heartbeat = "state"
+    INJECTED = ("clock",)
 
-    def __init__(self, catalogue: str, state: str):
+    def __init__(self, catalogue: str, state: str, handover_s: float = 2.0, clock=time.monotonic):
         super().__init__()
+        self._handover_s, self._clock = handover_s, clock
+        self._ended_at = float("-inf")
+        self._step = None                     # (recipe, index) of the current run
         self._topics = {"catalogue": catalogue, "state": state}
         self._skills: dict[str, SkillDescriptor] = {}
         self._views: dict = {}
@@ -105,8 +115,12 @@ class OrchestratorSource(SkillSource):
 
     @staticmethod
     def config_problems(cfg) -> list[str]:
-        return [f"{k}: {cfg[k]!r} is not an absolute topic name" for k in ("catalogue", "state")
-                if not (isinstance(cfg[k], str) and cfg[k].startswith("/"))]
+        out = [f"{k}: {cfg[k]!r} is not an absolute topic name" for k in ("catalogue", "state")
+               if not (isinstance(cfg[k], str) and cfg[k].startswith("/"))]
+        hold = cfg.get("handover_s", 0)
+        if isinstance(hold, bool) or not isinstance(hold, (int, float)) or hold < 0:
+            out.append(f"handover_s: {hold!r} is not a number >= 0")
+        return out
 
     def topics(self) -> dict:
         return dict(self._topics)
@@ -138,30 +152,51 @@ class OrchestratorSource(SkillSource):
             self._views = doc["skills"]
         step = self._running_step(doc)
         if step is None:
-            if self.run is not None and self.run.running:
-                outcome = doc.get("outcome") if isinstance(doc.get("outcome"), dict) else {}
-                self.run = replace(self.run, running=False, paused=False,
-                                   success=bool(outcome.get("success")), cause=str(outcome.get("cause") or ""))
-            return
+            return self._end(doc)
         elapsed = step.get("elapsed_s")
         elapsed = float(elapsed) if isinstance(elapsed, (int, float)) else 0.0
         ident = json.dumps([doc.get("recipe"), doc.get("step_index"), step["skill"], step.get("params")],
                            sort_keys=True, default=str)
         paused = bool(doc.get("paused"))
-        # The state carries no run id. The same step with a clock that went back is a new run.
-        same = (self.run is not None and self.run.running and ident == self._ident
-                and elapsed >= self.run.elapsed_s)
-        if same:
-            self.run = replace(self.run, paused=paused, elapsed_s=elapsed)
-        else:
-            self._ident = ident
-            self.run = SkillRun(step["skill"], (self.run.seq + 1) if self.run else 1,
-                                paused=paused, elapsed_s=elapsed)
+        if self.run is not None and self.run.running:
+            # The state carries no run id. The same step with a clock that went back is a new run.
+            if ident == self._ident and elapsed >= self.run.elapsed_s:
+                self.run = replace(self.run, paused=paused, elapsed_s=elapsed)
+                return
+            self._end(doc)
+        if self._clock() - self._ended_at < self._handover_s:
+            return
+        self._ident, self._step = ident, (doc.get("recipe"), doc["step_index"])
+        self.run = SkillRun(step["skill"], (self.run.seq + 1) if self.run else 1,
+                            paused=paused, elapsed_s=elapsed)
+
+    def _end(self, doc) -> None:
+        if self.run is None or not self.run.running:
+            return
+        result = self._result(doc)
+        self._ended_at = self._clock()
+        self.run = replace(self.run, running=False, paused=False,
+                           success=bool(result.get("success")), cause=str(result.get("cause") or ""))
+
+    def _result(self, doc) -> dict:
+        """How the current run ended: its own step says so, else the task's outcome. A task
+        that was replaced by another one says neither, and that is not a success."""
+        recipe, i = self._step
+        steps = doc.get("steps")
+        step = steps[i] if isinstance(steps, list) and i < len(steps) else None
+        if doc.get("recipe") == recipe and isinstance(step, dict) and step.get("skill") == self.run.skill \
+                and step.get("state") in ("ok", "failed"):
+            return {"success": step["state"] == "ok", "cause": step.get("cause")}
+        outcome = doc.get("outcome")
+        return outcome if isinstance(outcome, dict) else {"cause": "replaced or aborted"}
 
     @staticmethod
     def _running_step(doc):
+        """The step that executes now. One still `pending` (waiting for its inputs) does not."""
         steps, i = doc.get("steps"), doc.get("step_index")
         if not doc.get("running") or not isinstance(steps, list) or not isinstance(i, int):
             return None
         step = steps[i] if 0 <= i < len(steps) else None
-        return step if isinstance(step, dict) and isinstance(step.get("skill"), str) else None
+        if not isinstance(step, dict) or not isinstance(step.get("skill"), str):
+            return None
+        return step if step.get("state", "running") == "running" else None

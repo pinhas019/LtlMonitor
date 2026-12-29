@@ -1,5 +1,6 @@
 """Where a discovered skill's spec comes from. The config lists the sources in order; the
-first one with a spec that passes the gate wins.
+first one that knows the skill answers for it. A hand-written spec that is refused is
+reported, never quietly replaced by a generated one.
 
     files        written by hand: formulas_<skill>.json in the config volume or the package
     generated    written by a model from the skill's own description, then kept on disk
@@ -41,6 +42,7 @@ D. A failure mode or invariant must hold for a healthy robot during the WHOLE ru
 E. Compare a string field only with a value listed as seen. Never guess a phase name.
 F. A field that may be null: inside G(...) a rule over a null field counts as false. Write
    `field is None or field < 5`, or phrase it as G(!bad) with `bad` = "True when field > 5".
+   Never compare a field with a duration or time limit you made up; skill_hung covers a hang.
 G. Use only fields that truly bear on this skill. Never use a field as a stand-in for
    something this robot does not measure.
 H. fault_category is one of SAFETY, INVARIANT, TIMEOUT, PROGRESS.
@@ -68,7 +70,7 @@ class FileSpecs(SpecSource):
             return None
         except (OSError, ValueError) as exc:
             return SpecResult(problems=(f"spec file: {exc}",), origin="file")
-        return SpecResult(spec, tuple(spec_gate.problems(spec, request.schema, self._compile)),
+        return SpecResult(spec, tuple(spec_gate.problems(spec, request.schema, self._compile, by_hand=True)),
                           origin=f"file:{path.name}")
 
 
@@ -126,7 +128,7 @@ class GeneratedSpecs(SpecSource):
     @staticmethod
     def _tidy(spec):
         """Drop guessed times (nothing tells the model how long the skill takes, and its guess
-        would fault a long healthy run; a hang still shows in skill_unchanged_s) and write
+        would fault a long healthy run; skill_hung covers a hang) and write
         JSON's true/false as Python's."""
         phases = spec.get("execution_phases") or []
         for phase in phases:
@@ -155,17 +157,16 @@ class SpecChain:
         self._sources = list(sources)
 
     def find(self, request: SpecRequest) -> SpecResult:
-        """Never raises: this runs on a worker thread, where an exception is lost."""
-        problems, retry = [], False
+        """Never raises: this runs on a worker thread, where an exception is lost. Only a source
+        that could not be reached passes the question on."""
+        unreachable = []
         for source in self._sources:
             try:
                 result = source.find(request)
             except Exception as exc:
                 result = SpecResult(problems=(f"{type(source).__name__}: {type(exc).__name__}: {exc}",))
-            if result is None:
-                continue
-            if result.spec is not None and not result.problems:
+            if result is not None and not result.retry:
                 return result
-            problems += result.problems
-            retry |= result.retry
-        return SpecResult(problems=tuple(problems) or ("no spec source knows this skill",), retry=retry)
+            unreachable += result.problems if result else ()
+        return SpecResult(problems=tuple(unreachable) or ("no spec source knows this skill",),
+                          retry=bool(unreachable))

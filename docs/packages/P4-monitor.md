@@ -93,6 +93,11 @@ would break offline replay.
 **The spec is republished as authored.** `manifest()` passes the document through unaltered,
 including fields this engine version does not understand.
 
+**Loading a spec is a new run.** Pushed or reloaded from its file, it clears the pause, the
+halt and the last result. The automata are built before anything is swapped, so a spec that
+cannot be built is refused (`spec_status.ok: false`) and the old one stays. A pushed spec may
+only compare names and constants; it is `eval`ed.
+
 ## Files owned
 
 - `skill_monitor/backend/monitor_node.py`

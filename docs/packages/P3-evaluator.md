@@ -148,6 +148,8 @@ the legacy `/ltl/evaluations` dict still goes out every timer tick, unchanged.
 - The monitor's heartbeat re-admits the legacy wire when no clock pulse has arrived for
   `_LEGACY_READMIT_TICKS` clock periods: the envelope is numbered by the clock, so a
   dead clock stops it, and the pulse-counted re-admission never fires without pulses.
+- A rule that cannot be evaluated now (a null field) goes to `unknown_aps`, not to the model.
+  The adapter is announced again when its schema grows ([../skills.md](../skills.md)).
 - Not done: the bounded LLM queue, per-source `max_age_s` freshness, deleting the
   hand-written adapters. The design of PR #44 (pulse-driven, free-running fallback) was
   set aside for the timer by the operator.
