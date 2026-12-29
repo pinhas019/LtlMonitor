@@ -517,7 +517,8 @@ CRITICAL RULES:
    - timing_bounds: object with "max_steps" (required) and optionally "min_steps"
 
 8. named_failure_modes: one entry per global failure mode that should trigger a named halt
-   anywhere during execution (not just within a phase). Use G(!) formulas for safety properties.
+   anywhere during execution (not just within a phase). The formula states what must ALWAYS
+   hold: G(!bad_ap) for a bad condition, G(good_ap) for a good one. Never G(!good_ap).
    Each entry: name, formula (LTL), fault_category (e.g. "SAFETY", "NAVIGATION"), description.
 
 Respond with a single valid JSON object:

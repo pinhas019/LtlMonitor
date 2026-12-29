@@ -46,6 +46,7 @@ class SkillsNode(Node):
                                       settle_s=settle_s, retry_s=retry_s)
         self.create_subscription(String, api.ADAPTER, self._on_adapter, _LATCHED)
         self.create_subscription(String, api.SPEC_STATUS, self._on_spec_status, 10)
+        self.create_subscription(String, api.MONITOR_STATUS, self._on_monitor_status, _LATCHED)
         subscribe_json(self, source.topics(), self._on_skills)
 
     # -- in -------------------------------------------------------------------
@@ -70,6 +71,12 @@ class SkillsNode(Node):
             with self._lock:
                 self.director.on_spec_status(payload["ok"], payload["skill_name"], payload["problems"])
 
+    def _on_monitor_status(self, msg) -> None:
+        payload = self._valid(msg, api.validate_monitor_status)
+        if payload is not None:
+            with self._lock:
+                self.director.on_monitor_status(payload["state"], payload.get("reason") == api.MONITOR_STARTED)
+
     def _valid(self, msg, validate):
         try:
             payload = json.loads(msg.data)
@@ -89,6 +96,9 @@ class SkillsNode(Node):
         self.get_logger().info(f"skill '{name}': asking for a spec")
 
         def work():
+            with self._lock:
+                if not self.director.wants(name, request.key):
+                    return
             result = self._chain.find(request)
             self.get_logger().info(
                 f"skill '{name}': " + (f"spec from {result.origin}" if result.spec and not result.problems

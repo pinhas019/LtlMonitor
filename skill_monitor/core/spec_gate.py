@@ -21,6 +21,7 @@ import ast
 import re
 
 from skill_monitor.core import manifest, spec_contract
+from skill_monitor.core.phase_machine import sanitize_condition
 
 _ALLOWED = (
     ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.UAdd,
@@ -28,7 +29,7 @@ _ALLOWED = (
     ast.Is, ast.IsNot, ast.BinOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
     ast.Name, ast.Load, ast.Constant, ast.List, ast.Tuple, ast.Set,
 )
-_GUARDS = ("enter_condition", "precondition", "invariant", "progress_condition", "exit_condition")
+GUARDS = ("enter_condition", "precondition", "invariant", "progress_condition", "exit_condition")
 _TEMPORAL = re.compile(r"\b[GFXURWM]\b")
 MAX_EXPR = 500
 
@@ -42,6 +43,10 @@ def _parse(expr: str):
     except (SyntaxError, ValueError, RecursionError) as exc:
         return f"is not a Python expression ({exc.__class__.__name__})"
     for node in ast.walk(tree):
+        if isinstance(node, ast.Compare) and any(
+                isinstance(op, (ast.Is, ast.IsNot)) and not (isinstance(c, ast.Constant) and c.value is None)
+                for op, c in zip(node.ops, node.comparators)):
+            return "uses `is` with something other than None; use =="
         if not isinstance(node, _ALLOWED):
             return (f"uses {type(node).__name__}; only comparisons, and/or/not and arithmetic "
                     f"over names and constants are allowed")
@@ -62,7 +67,7 @@ def _value(expr: str, names: dict):
 def _conditions(spec: dict):
     """(label, expression) of every Python condition the monitor evaluates."""
     for phase in spec.get("execution_phases") or []:
-        for guard in _GUARDS:
+        for guard in GUARDS:
             if phase.get(guard):
                 yield f"phase '{phase.get('phase')}' {guard}", phase[guard]
     for end in ("terminal_success", "terminal_failure"):
@@ -109,18 +114,22 @@ def scene_values(schema: dict, scene: str, run_only: bool = False) -> dict:
     return out
 
 
-def _unsafe(spec) -> list[str]:
-    out = []
-    for ap, desc in spec["atomic_propositions"].items():
-        rule = spec_contract.rule_of(desc)
-        if rule is None:
-            out.append(f"atomic proposition '{ap}' has no rule; write \"True when <expression>. <meaning>.\"")
-        elif isinstance(bad := _parse(rule), str):
-            out.append(f"the rule of atomic proposition '{ap}' {bad}: {rule[:80]!r}")
-    for label, expr in _conditions(spec):
-        if isinstance(bad := _parse(expr), str):
-            out.append(f"{label} {bad}: {expr[:80]!r}")
-    return out
+def unsafe_expressions(spec: dict) -> list[str]:
+    """Every rule or condition that is not a plain comparison over names and constants. The
+    monitor asks this of whatever is pushed to it. Never raises."""
+    try:
+        exprs = [(f"the rule of atomic proposition '{ap}'", rule)
+                 for ap, desc in (spec.get("atomic_propositions") or {}).items()
+                 if (rule := spec_contract.rule_of(desc)) is not None] + list(_conditions(spec))
+        return [f"{label} {bad}: {expr[:80]!r}" for label, expr in exprs
+                if isinstance(bad := _parse(sanitize_condition(expr)), str)]
+    except Exception as exc:                  # wrong shapes: a list for an object, a number for a rule
+        return [f"the specification does not have the required shape ({type(exc).__name__}: {exc})"]
+
+
+def _undecidable(spec) -> list[str]:
+    return [f"atomic proposition '{ap}' has no rule; write \"True when <expression>. <meaning>.\""
+            for ap, desc in spec["atomic_propositions"].items() if spec_contract.rule_of(desc) is None]
 
 
 def _unseen_literals(spec, schema) -> list[str]:
@@ -145,8 +154,16 @@ def _ap_values(spec, sensors: dict) -> dict:
             if (v := _value(spec_contract.rule_of(desc), sensors)) is not None}
 
 
+def _instead(formula: str) -> str:
+    """The usual repair of an inverted `G(!ap)` / `G(ap)`, spelled out."""
+    m = re.fullmatch(r"\s*G\s*\(\s*(!?)\s*\(?\s*(\w+)\s*\)?\s*\)\s*", formula)
+    if not m:
+        return ""
+    return f". Write G({'' if m.group(1) else '!'}{m.group(2)}) if that is what must always hold, else remove it"
+
+
 def _not_nominal(spec, schema) -> list[str]:
-    out = []
+    out, told = [], set()
     for scene, when in (("started", "has just started the skill"), ("succeeded", "has finished the skill successfully")):
         aps = _ap_values(spec, scene_values(schema, scene))
         # The automaton reads an undecided proposition as False; a phase guard skips it.
@@ -155,8 +172,10 @@ def _not_nominal(spec, schema) -> list[str]:
         for section in ("ltl_formulas", "named_failure_modes"):
             for entry in spec.get(section) or []:
                 body = _always(entry["formula"])
-                if body is not None and _value(body, in_formula) is False:
-                    out.append(f"'{entry.get('name')}' = {entry['formula']} is violated {why}")
+                if body is not None and entry["formula"] not in told and _value(body, in_formula) is False:
+                    told.add(entry["formula"])
+                    out.append(f"'{entry.get('name')}' = {entry['formula']} is violated {why}"
+                               + _instead(entry["formula"]))
         for phase in spec.get("execution_phases") or []:
             if phase.get("invariant") and _value(phase["invariant"], aps) is False:
                 out.append(f"the invariant of phase '{phase.get('phase')}' is false {why}")
@@ -180,7 +199,7 @@ def problems(spec: dict, schema: dict, compile_formula=None) -> list[str]:
     [] = it may run. `compile_formula(formula)` raises on a formula the engine cannot build;
     it is injected because the engine (Spot) is not installed everywhere. Never raises."""
     try:
-        found = (_incomplete(spec) + _unsafe(spec)
+        found = (_incomplete(spec) + _undecidable(spec) + unsafe_expressions(spec)
                  + spec_contract.validate(spec, schema) + manifest.fault_category_problems(spec))
         if found:
             return found                      # the checks below read a spec that is well formed
@@ -191,7 +210,7 @@ def problems(spec: dict, schema: dict, compile_formula=None) -> list[str]:
                     if compile_formula is not None:
                         compile_formula(entry["formula"])
                 except Exception as exc:
-                    found.append(f"formula {entry['formula']!r} does not compile: {str(exc).splitlines()[0][:200]}")
+                    found.append(f"formula {entry['formula']!r} does not compile: {' '.join(str(exc).split())[:200]}")
         return found
     except Exception as exc:                  # wrong shapes: a list for an object, a number for a rule
         return [f"the specification does not have the required shape ({type(exc).__name__}: {exc})"]
