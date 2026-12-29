@@ -52,11 +52,12 @@ SPEC_STATUS = "/monitor/spec_status"
 RAW_ECHO_REQUEST = "/monitor/raw_echo_request"
 RAW_ECHO = "/monitor/raw_echo"
 MONITOR_STATUS = "/monitor/status"
+SKILLS = "/monitor/skills"
 
 TOPICS = frozenset({
     TICK, OBSERVATION, VERDICT, ADAPTER, MANIFEST,
     COMMAND, LOAD_SPEC, SPEC_STATUS, RAW_ECHO_REQUEST, RAW_ECHO,
-    MONITOR_STATUS,
+    MONITOR_STATUS, SKILLS,
 })
 
 # Published TRANSIENT_LOCAL, depth 1, reliable. A client that connects mid-mission gets
@@ -68,7 +69,7 @@ TOPICS = frozenset({
 # emits nothing else, so a console that connected during the pause and waited for a
 # change would wait for the operator who caused it. Not latched, the one state an
 # operator must never miss is the one state that is invisible.
-LATCHED_TOPICS = frozenset({ADAPTER, MANIFEST, SPEC_STATUS, MONITOR_STATUS})
+LATCHED_TOPICS = frozenset({ADAPTER, MANIFEST, SPEC_STATUS, MONITOR_STATUS, SKILLS})
 
 # ---------------------------------------------------------------- closed vocabularies
 
@@ -1268,6 +1269,55 @@ def validate_raw_echo(payload: Any) -> list[str]:
 # Dispatch by topic
 # =============================================================================
 
+# =============================================================================
+# /monitor/skills (latched) -- skills node -> everyone
+# =============================================================================
+
+#: generating  a spec is being asked for
+#: ready       the skill has a spec
+#: failed      it has none that may run; `problems` says why
+SKILL_STATES = ("generating", "ready", "failed")
+
+_SKILLS_FIELDS: dict[str, _Check] = {
+    **_PLAIN,
+    "skills": OBJECT_ARRAY,
+    "run": OBJECT_OR_NULL,
+}
+_SKILL_FIELDS: dict[str, _Check] = {
+    "name": STRING,
+    "state": _one_of(SKILL_STATES),
+    "monitorable": BOOL,
+    "origin": STRING,
+    "problems": STRING_ARRAY,
+}
+_SKILL_RUN_FIELDS: dict[str, _Check] = {
+    "skill": STRING,
+    "seq": INT,
+    "running": BOOL,
+    "success": BOOL,
+    "cause": STRING,
+    "monitored": BOOL,
+}
+
+
+def build_skills(*, skills, run: dict | None = None, seq: int | None = None,
+                 t: float | None = None) -> dict:
+    """Every skill the host announces, whether it can be monitored, and the current run.
+    `run.monitored` false = the skill executes and nothing judges it."""
+    return _plain_envelope(seq, t) | {"skills": list(skills), "run": run}
+
+
+def validate_skills(payload: Any) -> list[str]:
+    if (bad := _not_an_object(payload, "skills")) is not None:
+        return bad
+    problems: list[str] = []
+    _check_fields(payload, "skills", _SKILLS_FIELDS, problems, optional=_PLAIN_OPTIONAL)
+    _check_version(payload, "skills", problems)
+    _check_each(payload, "skills", "skills", _SKILL_FIELDS, problems)
+    _check_nested(payload, "run", "skills", _SKILL_RUN_FIELDS, problems)
+    return problems
+
+
 # For the gateway (P6) and the frontend (P7), which route frames by topic name and
 # should not carry their own topic -> validator table.
 VALIDATORS: dict[str, Callable[[Any], list[str]]] = {
@@ -1282,6 +1332,7 @@ VALIDATORS: dict[str, Callable[[Any], list[str]]] = {
     RAW_ECHO_REQUEST: validate_raw_echo_request,
     RAW_ECHO: validate_raw_echo,
     MONITOR_STATUS: validate_monitor_status,
+    SKILLS: validate_skills,
 }
 
 

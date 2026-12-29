@@ -81,7 +81,7 @@ def test_the_cli_prints_the_run_arguments_and_fails_on_a_bad_file(tmp_path, caps
     good = tmp_path / "host.yaml"
     good.write_text(yaml.safe_dump(GOOD), encoding="utf-8")
     assert host_config.main(["args", str(good)]) == 0
-    assert capsys.readouterr().out.split() == ["real_g1", "formulas_g1.json", "2.0"]
+    assert capsys.readouterr().out.split() == ["real_g1", "formulas_g1.json", "2.0", "-"]
     bad = tmp_path / "bad.yaml"
     bad.write_text(yaml.safe_dump(with_(inputs={})), encoding="utf-8")
     assert host_config.main(["check", str(bad)]) == 1

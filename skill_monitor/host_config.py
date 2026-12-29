@@ -13,12 +13,16 @@ one of its topics here:
       odom:   {topic: /my/odom}
       points: {topic: /my/points, qos: sensor_data}
 
+An optional `skills` section makes the monitor follow the host's skills: it discovers them,
+gets each one a spec and judges whichever runs (docs/skills.md). `spec` is then only what is
+loaded until the first run.
+
 Strict: an unknown key, slot or adapter, a wrong interface version, or a required slot
 left unbound is an error, reported all at once. Outputs need no config: they are fixed
 by the contract (skill_monitor/interface/outputs.yaml); remap them with ROS if needed.
 
     python3 -m skill_monitor.host_config check host.yaml    # exit 1 + the problems
-    python3 -m skill_monitor.host_config args  host.yaml    # adapter, spec, tick_hz lines
+    python3 -m skill_monitor.host_config args  host.yaml    # adapter, spec, tick_hz, skills|- lines
 """
 
 from __future__ import annotations
@@ -27,10 +31,31 @@ import sys
 
 import skill_monitor
 from skill_monitor.core import adapter_spec
+from skill_monitor.core.skill_source import SKILL_SOURCES
+from skill_monitor.describer.spec_source import SPEC_SOURCES
 
 #: Bumped on any breaking change to this file's shape or to a profile's slots.
 INTERFACE = 1
-KEYS = {"interface", "adapter", "spec", "tick_hz", "inputs"}
+KEYS = {"interface", "adapter", "spec", "tick_hz", "inputs", "skills"}
+#: `skills` keys -> default; None = required.
+SKILLS_KEYS = {"source": None, "specs": None, "settle_s": 3.0, "retry_s": 300.0}
+
+
+def skills_problems(cfg) -> list:
+    if not isinstance(cfg, dict):
+        return ["skills: must be a mapping"]
+    out = [f"skills: unknown key {k!r} (allowed: {sorted(SKILLS_KEYS)})" for k in sorted(set(cfg) - set(SKILLS_KEYS))]
+    out += SKILL_SOURCES.problems(cfg.get("source"))
+    specs = cfg.get("specs")
+    if not isinstance(specs, list) or not specs:
+        out.append("skills.specs: must be a list of at least one spec source")
+    else:
+        out += [p for s in specs for p in SPEC_SOURCES.problems(s)]
+    for key in ("settle_s", "retry_s"):
+        value = cfg.get(key, SKILLS_KEYS[key])
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            out.append(f"skills.{key}: {value!r} is not a number >= 0")
+    return out
 
 
 def problems(doc) -> list:
@@ -51,6 +76,8 @@ def problems(doc) -> list:
             skill_monitor.spec_path(spec)
         except FileNotFoundError as e:
             out.append(f"spec: {e}")
+    if doc.get("skills") is not None:
+        out += skills_problems(doc["skills"])
     adapter = doc.get("adapter")
     if adapter not in adapter_spec.available():
         out.append(f"adapter: {adapter!r} is not one of {adapter_spec.available()}")
@@ -71,7 +98,8 @@ def parse(doc) -> dict:
     if found:
         raise ValueError("host config:\n  " + "\n  ".join(found))
     return {"interface": INTERFACE, "adapter": doc["adapter"], "spec": doc["spec"],
-            "tick_hz": float(doc.get("tick_hz", 1.0)), "inputs": doc.get("inputs") or {}}
+            "tick_hz": float(doc.get("tick_hz", 1.0)), "inputs": doc.get("inputs") or {},
+            "skills": {**SKILLS_KEYS, **doc["skills"]} if doc.get("skills") else None}
 
 
 def load(path) -> dict:
@@ -96,6 +124,7 @@ def main(argv=None) -> int:
         return 1
     if argv[0] == "args":
         print(cfg["adapter"]); print(cfg["spec"]); print(cfg["tick_hz"])
+        print("skills" if cfg["skills"] else "-")
     else:
         print(f"ok: adapter {cfg['adapter']}, spec {cfg['spec']}, "
               f"{len(cfg['inputs'])} input(s) bound")
