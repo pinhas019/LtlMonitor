@@ -174,17 +174,18 @@ def test_topic_constants_are_the_documented_names():
     assert api.RAW_ECHO_REQUEST == "/monitor/raw_echo_request"
     assert api.RAW_ECHO == "/monitor/raw_echo"
     assert api.MONITOR_STATUS == "/monitor/status"
+    assert api.SKILLS == "/monitor/skills"
 
 
-def test_topics_set_is_exactly_the_eleven_constants():
-    assert len(api.TOPICS) == 11
+def test_topics_set_is_exactly_the_twelve_constants():
+    assert len(api.TOPICS) == 12
     assert all(t.startswith("/monitor/") for t in api.TOPICS)
 
 
 def test_latched_topics_are_a_subset_of_declared_topics():
     assert api.LATCHED_TOPICS <= api.TOPICS
     assert api.LATCHED_TOPICS == {api.ADAPTER, api.MANIFEST, api.SPEC_STATUS,
-                                  api.MONITOR_STATUS}
+                                  api.MONITOR_STATUS, api.SKILLS}
 
 
 def test_the_monitors_run_state_is_latched():

@@ -159,6 +159,9 @@ class SensorAdapter(ABC):
             )
         return sensor_eval
 
+    def tick(self) -> None:
+        """Close this tick's window. Nothing to close for an adapter that keeps none."""
+
     def describe(self) -> dict:
         """Optional debug snapshot for the evaluator's console print block. Default
         empty; adapters may override to surface adapter-specific fields (e.g. nav_mode/

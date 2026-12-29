@@ -87,6 +87,8 @@ def inputs() -> dict:
                 "tick_hz": "optional, > 0, default 1.0",
                 "inputs": "slot -> {topic: /name, qos: <depth> | " + " | ".join(adapter_spec.QOS_NAMES)
                           + " (optional)}; every slot in `unbound_required` must be bound",
+                "skills": "optional: discover the host's skills and monitor whichever runs; "
+                          "source / specs / settle_s / retry_s, see docs/skills.md",
             },
         },
         "profiles": profiles,
@@ -97,7 +99,7 @@ def inputs() -> dict:
 #: publish, `internal` = between the monitor's own processes (readable, never written).
 _DIRECTION = {
     api.VERDICT: "out", api.MONITOR_STATUS: "out", api.MANIFEST: "out",
-    api.SPEC_STATUS: "out", api.ADAPTER: "out", api.RAW_ECHO: "out",
+    api.SPEC_STATUS: "out", api.ADAPTER: "out", api.RAW_ECHO: "out", api.SKILLS: "out",
     api.OBSERVATION: "internal", api.TICK: "internal",
     api.COMMAND: "in", api.LOAD_SPEC: "in", api.RAW_ECHO_REQUEST: "in",
 }

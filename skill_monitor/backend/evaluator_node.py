@@ -145,12 +145,11 @@ class GenericClientNode(Node):
         # `tick_hz` is defaulted rather than required: a hand-written adapter's
         # `base.manifest()` has no topic map and no rate to report. The declarative
         # descriptors all carry their own, which wins.
-        described = {"tick_hz": 1.0, **self.adapter.manifest()}
-        manifest = json.dumps(api.build_adapter(**described))
         self.adapter_pub = self.create_publisher(String, api.ADAPTER, latched)
-        self.adapter_pub.publish(String(data=manifest))
         self.legacy_adapter_pub = self.create_publisher(String, _LEGACY_ADAPTER, latched)
-        self.legacy_adapter_pub.publish(String(data=manifest))
+        described = self.announce_adapter()
+        # An adapter whose schema can grow (skill_aware.py) says when it did.
+        self.adapter.on_schema = self.announce_adapter
 
         # Raw echo: opt-in, one source at a time, off until a console asks. The request
         # topic is the only thing that can turn it on, and `{"source_id": null}` is the
@@ -177,6 +176,13 @@ class GenericClientNode(Node):
             f"Generic client started (adapter={type(adapter).__name__}, "
             f"model={self.model} @ {self.api_url})"
         )
+
+    def announce_adapter(self) -> dict:
+        described = {"tick_hz": 1.0, **self.adapter.manifest()}
+        manifest = json.dumps(api.build_adapter(**described))
+        self.adapter_pub.publish(String(data=manifest))
+        self.legacy_adapter_pub.publish(String(data=manifest))
+        return described
 
     def _drain_queue(self) -> None:
         drained = 0
@@ -483,8 +489,10 @@ class GenericClientNode(Node):
             result = self._rule_eval(desc, sensor_eval)
             if result is not None:
                 rule_evals[ap] = result
-            else:
+            elif spec_contract.rule_of(desc) is None:
                 llm_aps.append(ap)
+            # A rule that cannot be decided now (a null field) stays unknown: a model asked
+            # instead would answer a question the spec did not put to it, on every tick.
 
         llm_evals: dict[str, bool] = {}
         if llm_aps:
@@ -609,11 +617,11 @@ def main():
                              "against the real G1's standing pelvis height.")
     args = parser.parse_args(args=remove_ros_args(args=sys.argv)[1:])
 
-    bindings = None
+    bindings = skills = None
     if args.host_config:
         from skill_monitor import host_config
         cfg = host_config.load(args.host_config)
-        args.adapter, bindings = cfg["adapter"], cfg["inputs"]
+        args.adapter, bindings, skills = cfg["adapter"], cfg["inputs"], cfg["skills"]
     adapter = _load_adapter(
         args.adapter,
         bindings=bindings,
@@ -621,6 +629,11 @@ def main():
         upright_tilt_max=args.upright_tilt_max,
         upright_height_min=args.upright_height_min,
     )
+    if skills:
+        from skill_monitor.backend.adapters.skill_aware import SkillAwareAdapter
+        from skill_monitor.core.skill_source import SKILL_SOURCES
+        adapter = SkillAwareAdapter(adapter, SKILL_SOURCES.create(skills["source"]),
+                                    stale_after=args.stale_after)
 
     rclpy.init(args=sys.argv)
     node = GenericClientNode(adapter, args.api_url, args.model)
