@@ -32,27 +32,61 @@ skills:
     handover_s: 2                  # at least one tick, better two
   specs:                           # tried in this order
     - {kind: files}                # formulas_<skill>.json in the config volume or the package
-    - kind: generated
+    - kind: guided                 # for a local model; `generated` for a large one, see below
       cache_dir: /data/specs       # accepted specs are kept here and reused
-      attempts: 3                  # the first answer plus repairs
+      attempts: 3                  # how often the model is asked
       llm:
-        kind: openai_chat          # any service with the OpenAI chat-completions protocol
-        url: https://<provider>/v1
-        model: <model>
-        api_key_file: /data/llm_api_key     # or api_key_env: NAME
-        timeout_s: 60
-        options: {}                # merged into the request body
+        kind: openai_chat          # the OpenAI chat-completions protocol, which llama.cpp speaks
+        url: http://127.0.0.1:<port>/v1
+        model: Qwen3.5-4B-Q4_K_M   # a label for llama.cpp; part of a kept spec's identity
+        timeout_s: 120
+        options:                   # merged into the request body
+          temperature: 0.3
+          max_tokens: 1500
+          chat_template_kwargs: {enable_thinking: false}
   settle_s: 3
   retry_s: 300                     # ask again after the model could not be reached
   hung_after_s: 60                 # a running skill whose status stands still this long has hung
 ```
 
-The key itself is never in the config, a log or a report, and is refused over plain http.
-What is sent to the model: the skill's description, parameters and objects, and the names,
+A service that needs a key takes `api_key_file: <path>` or `api_key_env: <NAME>` under `llm`. The
+key itself is never in the config, a log or a report, and is refused over plain http. What is sent to the model: the skill's description, parameters and objects, and the names,
 docs and recently seen text values of the fields. No images and no sensor streams.
 
 Another host, spec source or model protocol is one registered class (`SKILL_SOURCES`,
 `SPEC_SOURCES`, `LLM_CLIENTS`) and its `kind` in the config.
+
+## The local model: llama.cpp
+
+Any `llama-server` works; no key, no internet. Specs are written when a skill appears and then
+kept, so the server is idle afterwards and may be stopped.
+
+```bash
+docker run -d --rm --name <name> --gpus all --read-only --tmpfs /tmp -v <models dir>:/models:ro \
+  -p 127.0.0.1:<port>:8080 ghcr.io/ggml-org/llama.cpp:server-cuda \
+  -m /models/<model>.gguf --host 0.0.0.0 --port 8080 -ngl 99 -c 4096 --parallel 1
+```
+
+**`guided` or `generated`.** With `generated` the model writes the whole spec. A 4B model cannot:
+it slips on the notation and repairs a spec by repeating it. With `guided` it only picks up to six
+faults, each "field, comparison, value", and `describer/guided_spec.py` writes the rules, the
+formulas and what every skill shares (running, ended, succeeded, hung). The server holds the
+answer to a JSON schema made from this robot's own fields, so an unknown field cannot come out.
+
+Measured with Qwen3.5-4B Q4_K_M on an RTX 3070 Ti (2026-12-29), over three skills:
+
+| source | specs that passed | time per skill |
+|---|---|---|
+| `generated` | 1 of 6 | 30-40 s |
+| `guided` | 18 of 18 | about 5 s |
+
+The `generated` runs reused one random seed for every repair, so varying it may help a little.
+All 18 watch for a fall. None of their 17 distinct rules fires on the 118 recorded readings of
+the real G1 in `data/`, which show a healthy robot that hardly moves.
+
+**Sharing a server** whose LoRA adapter serves another program: switch the adapter off for these
+requests with `options: {lora: [{id: 0, scale: 0.0}]}`. A 4096 context is enough for the navigation
+profile (prompt about 2000 tokens). With one slot the other program waits about 5 s per new skill.
 
 ## What a generated spec must pass
 
@@ -73,8 +107,16 @@ it how long the skill takes. A hang is `skill_hung`, whose limit is this robot's
 
 A hand-written spec skips the seen-value and healthy-robot checks: its author may know better.
 
+`guided` puts each fault through this gate by itself, leaves a refused one out (and logs it), and
+asks the model again only when none is left.
+
 ## Limits
 
+- A `guided` spec takes success and failure from the skill's own word. It adds sensor faults, but
+  no sensor proof of success, such as "the goal is near". Write that by hand (next point).
+- A small model still picks some faults that do not fit. It sometimes gives a skill that stands still
+  a navigation fault, which fires if the planner still reports an earlier blocked trip, or
+  gives a pick an obstacle distance the object itself may break.
 - The gate shows that a spec is sound on a healthy run. It cannot show that the spec looks
   for the *right* faults. Review one before relying on it: copy it from `cache_dir` to
   `formulas_<skill>.json`, correct it, and the `files` source uses that instead.

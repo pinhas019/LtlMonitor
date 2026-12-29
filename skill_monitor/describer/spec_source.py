@@ -4,11 +4,13 @@ reported, never quietly replaced by a generated one.
 
     files        written by hand: formulas_<skill>.json in the config volume or the package
     generated    written by a model from the skill's own description, then kept on disk
+    guided       the same for a small local model: it picks the faults, code writes the spec
 """
 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -19,7 +21,7 @@ import skill_monitor
 from skill_monitor.core import spec_gate
 from skill_monitor.core.registry import Registry
 from skill_monitor.core.skill_director import SpecRequest, SpecResult
-from skill_monitor.describer import generate_formulas
+from skill_monitor.describer import generate_formulas, guided_spec
 from skill_monitor.describer.llm_client import LLM_CLIENTS, LlmClient, LlmUnavailable
 
 SPEC_SOURCES = Registry("skills.specs")
@@ -93,10 +95,21 @@ class GeneratedSpecs(SpecSource):
 
     def _path(self, request) -> Path:
         # The prompt is part of the identity, so a better prompt is not masked by old answers.
-        about = [request.key, self._client.model, GUIDANCE, generate_formulas.formulas_prompt("", {})]
+        about = [request.key, self._client.model, *self._asks()]
         digest = hashlib.sha256(json.dumps(about).encode()).hexdigest()[:16]
         name = "".join(c if c.isalnum() or c in "_-" else "_" for c in request.skill.name)
         return self._dir / f"{name}.{digest}.json"
+
+    def _asks(self) -> list[str]:
+        """The prompt's fixed text."""
+        return [GUIDANCE, generate_formulas.formulas_prompt("", {})]
+
+    def _write(self, request, ask, check) -> tuple[dict, list[str]]:
+        """(spec, problems). `ask(prompt, schema=None)` -> the model's JSON object."""
+        return generate_formulas.generate(
+            request.skill.brief(), request.schema, llm=lambda _url, _model, prompt: ask(prompt),
+            attempts=self._attempts, check=lambda s: check(self._tidy(s)),
+            guidance=GUIDANCE.format(tick_hz=request.tick_hz))
 
     def find(self, request):
         check = lambda spec: spec_gate.problems(spec, request.schema, self._compile)  # noqa: E731
@@ -109,17 +122,17 @@ class GeneratedSpecs(SpecSource):
             pass
         unavailable = []
 
-        def ask(_url, _model, prompt):
+        def ask(prompt, schema=None):
             try:
-                return self._client.complete_json(prompt)
+                return self._client.complete_json(prompt, schema)
             except LlmUnavailable as exc:
                 unavailable.append(str(exc))
                 raise
 
-        spec, problems = generate_formulas.generate(
-            request.skill.brief(), request.schema, llm=ask, attempts=self._attempts,
-            check=lambda s: check(self._tidy(s)),
-            guidance=GUIDANCE.format(tick_hz=request.tick_hz))
+        try:
+            spec, problems = self._write(request, ask, check)
+        except Exception as exc:                  # no connection, or an answer of the wrong shape
+            spec, problems = {}, [f"{type(exc).__name__}: {exc}"]
         if unavailable or problems:
             return SpecResult(problems=tuple(problems), origin=origin, retry=bool(unavailable))
         self._store(path, spec)
@@ -150,6 +163,16 @@ class GeneratedSpecs(SpecSource):
             os.replace(tmp, path)
         except OSError as exc:                # a spec that cannot be kept is still a spec
             print(f"[specs] could not keep {path}: {exc}")
+
+
+@SPEC_SOURCES.register("guided")
+class GuidedSpecs(GeneratedSpecs):
+    def _asks(self):
+        return [inspect.getsource(guided_spec)]   # the prompt and the shape built around the answer
+
+    def _write(self, request, ask, check):
+        return guided_spec.write(request.skill.name, request.skill.brief(), request.schema,
+                                 ask, check, self._attempts)
 
 
 class SpecChain:

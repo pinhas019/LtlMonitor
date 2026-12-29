@@ -15,7 +15,7 @@ from skill_monitor.core.skill_director import FAILED, GENERATING, READY, SkillDi
 from skill_monitor.core.skill_signals import SkillSignals, visible
 from skill_monitor.core.skill_source import SKILL_SOURCES
 from skill_monitor.describer.llm_client import LLM_CLIENTS, LlmUnavailable, OpenAiChatClient
-from skill_monitor.describer.spec_source import SPEC_SOURCES, GeneratedSpecs, SpecChain
+from skill_monitor.describer.spec_source import SPEC_SOURCES, GeneratedSpecs, GuidedSpecs, SpecChain
 
 SOURCE_CFG = {"kind": "orchestrator", "catalogue": "/test/catalogue", "state": "/test/state", "handover_s": 0}
 LLM_CFG = {"kind": "openai_chat", "url": "https://llm.test/v1", "model": "m1"}
@@ -380,10 +380,11 @@ class FakeModel:
     model = "fake-1"
 
     def __init__(self, *replies):
-        self.replies, self.prompts = list(replies), []
+        self.replies, self.prompts, self.schemas = list(replies), [], []
 
-    def complete_json(self, prompt):
+    def complete_json(self, prompt, schema=None):
         self.prompts.append(prompt)
+        self.schemas.append(schema)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -452,6 +453,64 @@ def test_a_refused_hand_written_spec_is_reported_and_not_replaced(tmp_path, monk
     assert chain.find(a_request()).problems == ()
 
 
+# -- the guided source: the model picks faults, code writes the spec ---------------------------
+
+def fault(field, op, value, name="it's bad!", category="SAFETY"):
+    return {"name": name, "field": field, "op": op, "value": value, "meaning": "Trouble.",
+            "fault_category": category}
+
+
+def picks(*faults):
+    return {"description": "d", "faults": list(faults)}
+
+
+def guided(tmp_path, *replies):
+    model = FakeModel(*replies)
+    return model, GuidedSpecs(cache_dir=str(tmp_path / "specs"), llm=LLM_CFG, client=model)
+
+
+def test_a_guided_spec_keeps_the_sound_faults_and_leaves_out_the_rest(tmp_path, capsys):
+    model, source = guided(tmp_path, picks(fault("upright_flag", "<", 0.5), fault("upright_flag", ">", 0.5),
+                                           fault("base_pitch", ">", 0.5, "F"), fault("nav_state", "==", "no_path_found", "and")))
+    result = source.find(a_request())
+    assert result.problems == () and len(model.prompts) == 1
+    aps = result.spec["atomic_propositions"]
+    assert {"running", "done", "gave_up", "hung", "fault_it_s_bad", "fault_f", "fault_and"} == set(aps)
+    assert "upright_flag < 0.5" in aps["fault_it_s_bad"]
+    assert "base_pitch > 0.5 or base_pitch < -0.5" in aps["fault_f"]        # one side named, both watched
+    assert "left out" in capsys.readouterr().out
+    assert guided(tmp_path)[1].find(a_request()).spec == result.spec         # kept, no model asked
+
+
+def test_a_guided_spec_with_nothing_sound_is_asked_for_again_then_refused(tmp_path):
+    bad, good = picks(fault("upright_flag", ">", 0.5)), picks(fault("upright_flag", "<", 0.5))
+    model, source = guided(tmp_path, bad, good)
+    assert source.find(a_request()).problems == () and "upright_flag > 0.5" in model.prompts[1]
+    assert "no usable fault" in guided(tmp_path / "b", bad, bad, bad)[1].find(a_request()).problems[0]
+    empty = guided(tmp_path / "c", picks(), picks(), picks())[1].find(a_request())
+    assert empty.problems == ("the model named no fault",) and not empty.retry
+
+
+def test_a_guided_source_survives_a_server_that_ignores_the_schema_or_is_down(tmp_path):
+    for odd in ({}, {"description": "d", "faults": [{"field": "upright_flag"}]},
+                picks(*[fault("upright_flag", "< 1 or open('x') ==", 1)]), picks(fault("nope", "<", 1))):
+        result = guided(tmp_path, odd, odd, odd)[1].find(a_request())
+        assert result.problems and not result.spec and not result.retry
+    assert guided(tmp_path, LlmUnavailable("no route"))[1].find(a_request()).retry
+
+
+def test_the_answer_schema_offers_only_measured_fields_and_their_real_values(tmp_path):
+    model, source = guided(tmp_path, picks(fault("upright_flag", "<", 0.5)))
+    source.find(a_request())
+    offered = {c["properties"]["field"]["const"]: c["properties"]
+               for c in model.schemas[0]["properties"]["faults"]["items"]["anyOf"]}
+    assert "upright_flag" in offered and not [f for f in offered if f.startswith(("skill_", "navigate__"))]
+    # the doc says "the planner's current state: 'manual', ...": the apostrophe opens no value
+    assert "no_path_found" in offered["nav_state"]["value"]["enum"]
+    assert all(v.isidentifier() for v in offered["nav_state"]["value"]["enum"])
+    assert offered["nav_stuck"]["value"] == {"type": "boolean"}
+
+
 class Reply(io.BytesIO):
     def __enter__(self):
         return self
@@ -476,7 +535,11 @@ def test_the_key_goes_in_the_header_and_the_options_in_the_body(tmp_path):
     request, timeout = sent[0]
     assert request.full_url == "https://llm.test/v1/chat/completions" and timeout == 5
     assert request.get_header("Authorization") == "Bearer k1"
-    assert json.loads(request.data)["temperature"] == 0
+    body = json.loads(request.data)
+    assert body["temperature"] == 0 and body["response_format"] == {"type": "json_object"}
+    client.complete_json("p", {"type": "object"})
+    shape = json.loads(sent[1][0].data)["response_format"]
+    assert shape["type"] == "json_schema" and shape["json_schema"]["schema"] == {"type": "object"}
 
 
 def test_a_refused_request_is_unavailable_and_never_shows_the_key(monkeypatch):

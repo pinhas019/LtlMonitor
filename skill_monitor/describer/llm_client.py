@@ -28,14 +28,14 @@ class LlmClient(ABC):
     model: str
 
     @abstractmethod
-    def complete_json(self, prompt: str) -> dict:
-        ...
+    def complete_json(self, prompt: str, schema: dict | None = None) -> dict:
+        """`schema`: the JSON schema the answer must follow, for a service that can enforce one."""
 
 
 @LLM_CLIENTS.register("openai_chat")
 class OpenAiChatClient(LlmClient):
     """Any service that speaks the OpenAI chat-completions protocol: the cloud providers that
-    offer it, or a local server. `url` is the base ending in the API version (.../v1).
+    offer it, or a local server (llama.cpp's llama-server). `url` is the base ending in the API version (.../v1).
 
     The key is read at every call, from a file (`api_key_file`) or an environment variable
     (`api_key_env`), so it is never in the config and can be added while this runs. `options`
@@ -76,9 +76,10 @@ class OpenAiChatClient(LlmClient):
             raise LlmUnavailable(f"no API key in {self._key_file or '$' + self._key_env}")
         return key
 
-    def complete_json(self, prompt: str) -> dict:
+    def complete_json(self, prompt: str, schema: dict | None = None) -> dict:
+        shape = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}
         body = {"model": self.model, "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"}, **self._options}
+                "response_format": shape if schema else {"type": "json_object"}, **self._options}
         headers = {"Content-Type": "application/json"}
         if key := self._key():
             headers["Authorization"] = f"Bearer {key}"
