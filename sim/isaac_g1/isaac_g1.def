@@ -1,0 +1,18 @@
+# Isaac Sim + this app in one image. Build ONLY on the cluster, in a job, from sim/:
+#   apptainer build --build-arg BASE_SIF=/path/isaac-sim_6.0.1.sif g1.sif isaac_g1/isaac_g1.def
+Bootstrap: localimage
+From: {{ BASE_SIF }}
+
+%arguments
+    BASE_SIF=isaac-sim_6.0.1.sif
+    APP_DIR=/opt/sim
+
+%files
+    isaac_g1 {{ APP_DIR }}/
+    mujoco_g1/maps {{ APP_DIR }}/mujoco_g1/
+
+%environment
+    export ACCEPT_EULA=Y PRIVACY_CONSENT=Y OMNI_KIT_ACCEPT_EULA=YES
+
+%runscript
+    exec /bin/bash {{ APP_DIR }}/isaac_g1/entrypoint.sh "$@"

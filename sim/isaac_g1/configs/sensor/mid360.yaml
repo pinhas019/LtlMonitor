@@ -1,0 +1,9 @@
+# The Livox MID-360 as the MuJoCo sim models it: 360 x 56 rays.
+type: rtx_lidar
+mount: head_lidar
+beams: 56
+elevation_deg: [-7.0, 52.0]
+azimuth_steps: 360
+hz: 10
+range_m: [0.1, 40.0]
+draw: {size: 0.03, color: [0.0, 1.0, 0.5, 1.0]}   # null = do not draw the points

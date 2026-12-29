@@ -1,0 +1,7 @@
+type: rgbd_camera
+mount: head_camera
+width: 640
+height: 480
+vfov_deg: 55.0
+clip_m: [0.05, 100.0]
+window: {width: 420, height: 340, position_x: 20, position_y: 360}   # null = not in the stream

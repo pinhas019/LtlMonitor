@@ -107,6 +107,8 @@ celerybeat.pid
 .env
 .venv
 env/
+# the simulator's environments, not a virtualenv
+!sim/isaac_g1/configs/env/
 venv/
 ENV/
 env.bak/

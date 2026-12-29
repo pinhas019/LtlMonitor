@@ -1,0 +1,19 @@
+# NVIDIA's Unitree G1 (43 DOF). isaac:/ is NVIDIA's asset tree; a local path works too.
+type: usd
+usd: isaac:/Isaac/Robots/Unitree/G1/g1.usd
+spawn_height: 0.793
+base_link: pelvis
+pin_base: true             # no walking policy yet: hold the pelvis in place
+
+# Where sensors go on this robot. x forward, z up; rpy is fixed-axis (URDF).
+# Same numbers as ../../../mujoco_g1/make_scene.py (CAMERA, MID360).
+mounts:
+  head_camera:
+    link: torso_link       # the head turns with the torso
+    measured_in: pelvis    # the frame the hand-eye calibration gives
+    pos: [0.0397, 0.0343, 0.4848]
+    rpy_deg: [-0.11, 47.54, 1.46]
+  head_lidar:
+    link: torso_link
+    pos: [0.0003, 0.0, 0.416]
+    rpy_deg: [180.0, 2.3, 0.0]

@@ -1,0 +1,23 @@
+# What runs together. Each name is a file in the folder next to this one.
+robot: g1
+env: rooms
+sensors: [head_camera, mid360]
+
+stream:
+  public_ip: null          # null = the address of the route to route_probe
+  route_probe: 8.8.8.8     # nothing is sent to it
+  signal_port: 49100
+  media_port: 47998
+
+view:                      # the streamed third-person view
+  size: [1280, 720]
+  eye: [-0.8, -2.2, 2.2]
+  target: [0.8, 0.0, 0.7]
+  focal_mm: 18.0
+
+sim:
+  experience: isaacsim.exp.full.streaming.kit   # the stream server exists only in this app
+  renderer: RaytracedLighting
+  physics_device: cuda
+  physics_hz: 200
+  check_after_frames: 600

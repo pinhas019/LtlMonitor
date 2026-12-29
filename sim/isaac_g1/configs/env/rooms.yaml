@@ -1,0 +1,5 @@
+type: map
+map: ../../../mujoco_g1/maps/rooms.yaml   # the same file the MuJoCo sim loads
+start: [0.0, 0.0, 0.0]                    # x, y, yaw_deg
+dome_light: 1000.0
+sun_light: 3000.0
