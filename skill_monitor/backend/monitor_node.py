@@ -50,7 +50,7 @@ import skill_monitor.core.manifest as manifest_mod
 import skill_monitor.core.spec_contract as spec_contract
 from skill_monitor.core import api
 from skill_monitor.core.automata import FailureModeInfo, MonitorStatus, MultiMonitor, LTLMonitor
-from skill_monitor.core import phase_machine
+from skill_monitor.core import phase_machine, spec_gate
 
 # ---------------------------------------------------------------------------
 # Legacy topics — dual-run window
@@ -833,7 +833,7 @@ class LtlMonitorNode(Node):
         # …and whether it is watching. Published here rather than on the first
         # transition, because "no message yet" and "running" are the same silence to a
         # subscriber, and the first transition may be a pause an hour from now.
-        self._set_run_state("running", "monitor started")
+        self._set_run_state("running", api.MONITOR_STARTED)
         self.publish_legacy_state()
 
     # -- what this monitor is doing, if anything ------------------------------
@@ -1046,7 +1046,7 @@ class LtlMonitorNode(Node):
         ships one has a fault the monitor will never act on. Rejecting it here is the
         only place the author still sees the name they mistyped."""
         schema_keys = (self.adapter_manifest.get("schema") or {}).keys()
-        problems = manifest_mod.fault_category_problems(data)
+        problems = manifest_mod.fault_category_problems(data) + spec_gate.unsafe_expressions(data)
         if not schema_keys:
             return problems + spec_contract.validate_structure(data)
         return problems + spec_contract.validate(data, schema_keys)
@@ -1083,7 +1083,9 @@ class LtlMonitorNode(Node):
         #   stale sensor state and LLM warm-up hallucinations.
         if self.step_idx < 2:
             return None
-        if self.has_phases and self.phase_idx < 0:
+        # Leaving the last phase resets the index too, and that tick is often the very one
+        # on which the skill succeeds.
+        if self.has_phases and self.phase_idx < 0 and self.current_phase != phase_machine.DONE:
             return None
 
         success_cond_raw = getattr(self.spec, "terminal_success_condition", "False")

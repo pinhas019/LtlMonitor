@@ -10,6 +10,7 @@ Rules:
   * a run is judged by its own spec or by none. Without one the monitor is paused, never
     left on the previous skill's spec
   * a running skill's spec is never replaced under it
+  * what is sent to the monitor is sent again until it answers: it may not be up yet
 """
 
 from __future__ import annotations
@@ -61,15 +62,16 @@ class _Entry:
 
 class SkillDirector:
     def __init__(self, source: SkillSource, request, load, pause, report,
-                 settle_s: float, retry_s: float, clock=time.monotonic):
+                 settle_s: float, retry_s: float, clock=time.monotonic, resend_s: float = 5.0):
         self.source = source
         self._request, self._load, self._pause, self._report = request, load, pause, report
-        self._settle_s, self._retry_s, self._clock = settle_s, retry_s, clock
+        self._settle_s, self._retry_s, self._clock, self._resend_s = settle_s, retry_s, clock, resend_s
         self._schema: dict = {}
         self._tick_hz = 1.0
         self._entries: dict[str, _Entry] = {}
         self._judged: int | None = None       # the run whose spec is loaded
         self._loading: int | None = None      # ...and the one whose spec the monitor is checking
+        self._unanswered = None               # (kind, send, when) of the last thing sent
         self._closed: int | None = None       # the run the monitor was paused for
         self._ended_at: float | None = None
         self._sent = None
@@ -92,8 +94,23 @@ class SkillDirector:
             entry.retry_at = self._clock() + self._retry_s if result.retry else None
         self.refresh()
 
+    def wants(self, skill: str, key: str) -> bool:
+        """False once a queued request was overtaken by a newer one, or its skill left."""
+        entry = self._entries.get(skill)
+        return entry is not None and entry.key == key and entry.state == GENERATING
+
+    def on_monitor_status(self, state: str, started: bool) -> None:
+        """`started`: the monitor has just come up, so nothing sent before counts."""
+        if started:
+            self._judged = self._closed = self._unanswered = None
+            self.refresh()
+        elif state == "paused" and self._unanswered and self._unanswered[0] == "pause":
+            self._unanswered = None
+
     def on_spec_status(self, ok: bool, skill: str, problems) -> None:
         """The monitor's answer. Refused = it still holds the previous spec, so stop it."""
+        if self._unanswered and self._unanswered[0] == "load":
+            self._unanswered = None
         run = self.source.run
         if run is None or skill != run.skill or self._loading != run.seq:
             return
@@ -110,7 +127,13 @@ class SkillDirector:
         if self._schema:                      # nothing can be written before the sensors are known
             self._discover()
             self._follow_run()
+            if self._unanswered and self._clock() - self._unanswered[2] >= self._resend_s:
+                self._tell(*self._unanswered[:2])
         self._publish()
+
+    def _tell(self, kind: str, send) -> None:
+        self._unanswered = (kind, send, self._clock())
+        send()
 
     # -- what they do ---------------------------------------------------------
 
@@ -144,7 +167,8 @@ class SkillDirector:
                 return self._stop(run.seq)
             self._judged = self._loading = run.seq
             self._closed = None
-            self._load({**entry.spec, "skill_name": run.skill}, entry.origin)
+            spec, origin = {**entry.spec, "skill_name": run.skill}, entry.origin
+            self._tell("load", lambda: self._load(spec, origin))
         else:
             # The monitor still has to see the end: the last observation arrives after it.
             self._ended_at = self._clock() if self._ended_at is None else self._ended_at
@@ -154,7 +178,7 @@ class SkillDirector:
     def _stop(self, seq: int) -> None:
         if self._closed != seq:
             self._closed = seq
-            self._pause()
+            self._tell("pause", self._pause)
 
     # -- what it says ---------------------------------------------------------
 

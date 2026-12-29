@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -30,10 +31,13 @@ B. The skill_* fields describe the current run and exist for every skill. Succes
    `skill_ended and skill_success`; failure is `skill_ended and not skill_success`. Build
    terminal_success and terminal_failure on them, plus sensor evidence where a sensor really
    measures the outcome.
-C. Rules are Python: True / False / None, ==, and, or, not. No function calls.
+C. Rules are Python: True / False / None, ==, and, or, not. No function calls. Only the rule
+   of an atomic proposition may name a field. Phases, formulas and terminal conditions name
+   atomic propositions only: declare `running`: "True when skill_running. ..." and use `running`.
 D. A failure mode or invariant must hold for a healthy robot during the WHOLE run, its start
    and its successful end included. G(p) means p is always true: write G(upright) or
-   G(!collision), never G(!upright).
+   G(!collision), never G(!upright). On the tick a skill ends skill_running is already False,
+   so it cannot be an invariant. Use "" where no invariant is needed.
 E. Compare a string field only with a value listed as seen. Never guess a phase name.
 F. A field that may be null: inside G(...) a rule over a null field counts as false. Write
    `field is None or field < 5`, or phrase it as G(!bad) with `bad` = "True when field > 5".
@@ -112,7 +116,7 @@ class GeneratedSpecs(SpecSource):
 
         spec, problems = generate_formulas.generate(
             request.skill.brief(), request.schema, llm=ask, attempts=self._attempts,
-            check=lambda s: check(self._without_guessed_times(s)),
+            check=lambda s: check(self._tidy(s)),
             guidance=GUIDANCE.format(tick_hz=request.tick_hz))
         if unavailable or problems:
             return SpecResult(problems=tuple(problems), origin=origin, retry=bool(unavailable))
@@ -120,11 +124,17 @@ class GeneratedSpecs(SpecSource):
         return SpecResult(spec, origin=origin)
 
     @staticmethod
-    def _without_guessed_times(spec):
-        """Nothing tells the model how long the skill takes, and its guess would fault a long
-        healthy run. A hang still shows in skill_unchanged_s."""
-        for phase in spec.get("execution_phases") or []:
+    def _tidy(spec):
+        """Drop guessed times (nothing tells the model how long the skill takes, and its guess
+        would fault a long healthy run; a hang still shows in skill_unchanged_s) and write
+        JSON's true/false as Python's."""
+        phases = spec.get("execution_phases") or []
+        for phase in phases:
             phase.pop("timing_bounds", None)
+        for part in [*phases, spec.get("terminal_success") or {}, spec.get("terminal_failure") or {}]:
+            for key in part.keys() & {"condition", *spec_gate.GUARDS}:
+                if isinstance(part[key], (str, bool)):
+                    part[key] = re.sub(r"\b(true|false)\b", lambda m: m[0].title(), str(part[key]))
         return spec
 
     def _store(self, path: Path, spec: dict) -> None:

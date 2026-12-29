@@ -52,6 +52,8 @@ SPEC_STATUS = "/monitor/spec_status"
 RAW_ECHO_REQUEST = "/monitor/raw_echo_request"
 RAW_ECHO = "/monitor/raw_echo"
 MONITOR_STATUS = "/monitor/status"
+#: `reason` of a monitor that has just come up and holds its startup spec.
+MONITOR_STARTED = "monitor started"
 SKILLS = "/monitor/skills"
 
 TOPICS = frozenset({

@@ -162,7 +162,7 @@ def test_a_sound_spec_passes_the_gate():
 
 @pytest.mark.parametrize("spec, needle", [
     # what a real model wrote on 2026-12-29: a fault whenever the robot is safe
-    (a_spec(named_failure_modes=mode("G(!upright)")), "violated for a healthy robot"),
+    (a_spec(named_failure_modes=mode("G(!upright)")), "Write G(upright)"),
     (a_spec(execution_phases=[{"phase": "Run", "invariant": "not upright"}]), "invariant of phase 'Run'"),
     # true at the start, broken by a normal end
     (a_spec(named_failure_modes=mode("G(active)")), "finished the skill successfully"),
@@ -173,6 +173,7 @@ def test_a_sound_spec_passes_the_gate():
     (with_ap("p", "True when navigate__phase == 'driving'. Drives."), "never reported"),
     (with_ap("p", "The robot looks calm."), "has no rule"),
     (with_ap("p", "True when ().__class__.__bases__. x"), "uses Attribute"),
+    (with_ap("p", "True when navigate__phase is 'idle'. x"), "use =="),
     (with_ap("p", "True when open('/etc/passwd'). x"), "uses Call"),
     (a_spec(terminal_failure={"condition": "gave_up.__class__"}), "uses Attribute"),
     (with_ap("p", "True when pick_place__phase == 'idle'. x"), "does not provide"),
@@ -301,6 +302,35 @@ def test_a_new_status_field_asks_again_only_after_the_run():
     assert len(r.asked) == 2
 
 
+def test_what_the_monitor_did_not_answer_is_sent_again():
+    r = Rig()
+    r.d.on_adapter(a_schema(), 1.0)
+    assert r.pauses == 1                                   # nothing runs
+    r.clock.t += 6
+    r.d.refresh()
+    assert r.pauses == 2
+    r.d.on_monitor_status("paused", started=False)
+    r.answer("navigate")
+    r.host(state("navigate"))
+    r.clock.t += 6
+    r.d.refresh()
+    assert r.pauses == 2 and r.loaded == ["navigate", "navigate"]
+    r.d.on_spec_status(True, "navigate", [])
+    r.clock.t += 6
+    r.d.refresh()
+    assert len(r.loaded) == 2
+    r.d.on_monitor_status("running", started=True)         # it restarted, with its startup spec
+    assert len(r.loaded) == 3
+
+
+def test_an_overtaken_request_is_not_worked_on():
+    r = Rig("navigate")
+    r.d.on_adapter(a_schema(), 1.0)
+    first = r.asked[0].key
+    r.d.on_adapter({**a_schema(), "navigate__eta_s": {"doc": "number", "default": None}}, 1.0)
+    assert not r.d.wants("navigate", first) and r.d.wants("navigate", r.asked[1].key)
+
+
 def test_only_an_unavailable_model_is_asked_again():
     r = Rig()
     r.d.on_adapter(a_schema(), 1.0)
@@ -340,12 +370,13 @@ def generated(tmp_path, model):
 def test_a_wrong_spec_is_repaired_kept_and_not_asked_for_again(tmp_path):
     inverted = a_spec(named_failure_modes=mode("G(!upright)"))
     timed = a_spec()
-    timed["execution_phases"][0]["timing_bounds"] = {"max_steps": 60}
+    timed["execution_phases"][0].update(timing_bounds={"max_steps": 60}, progress_condition="true")
     model = FakeModel(inverted, timed)
     result = generated(tmp_path, model).find(a_request())
     assert result.problems == () and result.origin == "generated:fake-1"
     assert "walk to a place" in model.prompts[0] and "G(!upright) is violated" in model.prompts[1]
-    assert "timing_bounds" not in result.spec["execution_phases"][0]
+    phase = result.spec["execution_phases"][0]
+    assert "timing_bounds" not in phase and phase["progress_condition"] == "True"
     assert generated(tmp_path, FakeModel()).find(a_request()).spec == result.spec
 
 

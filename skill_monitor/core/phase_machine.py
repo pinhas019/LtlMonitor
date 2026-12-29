@@ -16,6 +16,10 @@ _LTL_OPS = re.compile(r'\b(G|F|X)\s*\(')
 PHASE_VIOLATION_LIMIT = manifest_mod.PHASE_VIOLATION_LIMIT
 
 
+#: What `step` returns on the one tick the last phase is left.
+DONE = "Done"
+
+
 def sanitize_condition(condition: str) -> str:
     """Translate LTL/C-style boolean syntax to Python-eval-compatible syntax.
 
@@ -246,7 +250,7 @@ class PhaseMachine:
                 self.info(f"Phase '{name}' complete — all phases done")
                 self.idx = -1
                 self.step_count = 0
-                return "Done", None
+                return DONE, None
 
         self.step_count += 1
         if 0 <= self.idx < len(phases):
