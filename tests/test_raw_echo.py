@@ -666,3 +666,19 @@ def test_the_echo_is_stamped_with_a_sequence_that_advances(node):
 
     assert [frame["seq"] for frame in echoes(node)] == [0, 1, 2]
     assert all(frame["t"] > 0 for frame in echoes(node))
+
+
+def test_a_compressed_jpeg_passes_through_as_an_image_or_says_why_not():
+    from types import SimpleNamespace
+    from skill_monitor.backend.adapters import raw_echo
+    jpeg = b"\xff\xd8\xff\xe0" + b"x" * 100
+    s = raw_echo.summarize(topic="/cam/compressed", samples_this_tick=1,
+                           msg=SimpleNamespace(format="jpeg", data=jpeg))
+    assert s["kind"] == "image" and s["data_uri"].startswith("data:image/jpeg;base64,")
+    assert api.validate_raw_echo(api.build_raw_echo(seq=1, t=0.0, step=0,
+                                                    source_id="cam", summary=s)) == []
+    big = raw_echo.summarize(topic="/c", samples_this_tick=1, max_bytes=50,
+                             msg=SimpleNamespace(format="jpeg", data=jpeg))
+    odd = raw_echo.summarize(topic="/c", samples_this_tick=1,
+                             msg=SimpleNamespace(format="tiff", data=jpeg))
+    assert big["kind"] == odd["kind"] == "image_unavailable"

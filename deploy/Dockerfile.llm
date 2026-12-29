@@ -1,0 +1,14 @@
+# The local model that writes specs: llama.cpp's own CUDA server, run from one config file, for
+# hosts that run one container per component. Its own server, so no other program waits for it.
+#   docker build -f deploy/Dockerfile.llm https://github.com/pinhas019/LtlMonitor.git#v<VERSION>
+# Input: a flat YAML at LLM_CONFIG (docs/skills.md). The model file lives on /data, not in here.
+# The digest is a multi-arch index (x86_64 and aarch64): tag server-cuda, build 13151, 2026-12-10.
+FROM ghcr.io/ggml-org/llama.cpp@sha256:9dcc280118c4cf888cf9cdcf9c6ddfbcab19ef53593d5da451ee5f83c3b2437a
+
+COPY deploy/llm_entry.sh /usr/local/bin/
+
+VOLUME ["/data"]
+# the base image checks port 8080, and the port here is config
+HEALTHCHECK NONE
+
+ENTRYPOINT ["/usr/local/bin/llm_entry.sh"]

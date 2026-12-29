@@ -159,6 +159,9 @@ class SensorAdapter(ABC):
             )
         return sensor_eval
 
+    def tick(self) -> None:
+        """Close this tick's window. Nothing to close for an adapter that keeps none."""
+
     def describe(self) -> dict:
         """Optional debug snapshot for the evaluator's console print block. Default
         empty; adapters may override to surface adapter-specific fields (e.g. nav_mode/
@@ -180,6 +183,15 @@ class SensorAdapter(ABC):
     def confidence(self) -> float:
         """Confidence in this tick's sensor_eval, 0.0-1.0. Default 1.0."""
         return 1.0
+
+    def data_health(self) -> dict:
+        """Per-source liveness for the observation envelope, `{}` when not reported.
+
+        Shape is `api._DATA_HEALTH_FIELDS`: rate_hz, expected_hz, age_s,
+        samples_this_tick, refreshed, dropped. An adapter that cannot answer returns
+        `{}` rather than fabricating zeros: `dropped: 0` would claim nothing was dropped.
+        """
+        return {}
 
     # -- raw echo ------------------------------------------------------------
     # The evaluator publishes the raw echo out of these two calls and knows nothing else

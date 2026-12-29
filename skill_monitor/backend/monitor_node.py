@@ -36,8 +36,8 @@ import ast
 import json
 import keyword
 import os
-import re
 import sys
+import time
 from pathlib import Path
 
 import rclpy
@@ -50,6 +50,7 @@ import skill_monitor.core.manifest as manifest_mod
 import skill_monitor.core.spec_contract as spec_contract
 from skill_monitor.core import api
 from skill_monitor.core.automata import FailureModeInfo, MonitorStatus, MultiMonitor, LTLMonitor
+from skill_monitor.core import phase_machine, spec_gate
 
 # ---------------------------------------------------------------------------
 # Legacy topics — dual-run window
@@ -102,59 +103,14 @@ _STATUS_LABELS = {
 # Helpers
 # ---------------------------------------------------------------------------
 
-_LTL_OPS = re.compile(r'\b(G|F|X)\s*\(')
 # Rule extraction is shared with the evaluator and the contract test, so the rule
 # printed in this console table is exactly the rule that gets evaluated.
 _TRUE_WHEN_RE = spec_contract.TRUE_WHEN_RE
 
-def _sanitize_condition(condition: str) -> str:
-    """Translate LTL/C-style boolean syntax to Python-eval-compatible syntax.
-
-    Handles: && → and, || → or, ! → not, G/F/X(...) → (...).
-    """
-    # Strip LTL temporal operators iteratively (handles nesting like G(F(x)))
-    prev = None
-    while prev != condition:
-        prev = condition
-        condition = _LTL_OPS.sub('(', condition)
-    condition = condition.replace('&&', ' and ')
-    condition = condition.replace('||', ' or ')
-    condition = re.sub(r'!(?!=)', 'not ', condition)
-    return condition
-
-
-def _phase_fault_entry(
-    *,
-    phase: str,
-    kind: str,
-    category: str | None,
-    expression: str,
-    reason: str,
-    recoverable: bool,
-) -> dict:
-    """A phase-machine fault in the shape `verdict.failure_modes` wants.
-
-    The phase machine is the monitor's second fault detector and, until now, the silent
-    one: `failure_modes` came only from the spec's *named* modes, so a phase invariant
-    breach halted this process while the token it published said CONTINUE. All three
-    phases in the shipped G1 spec declare `invariant_fault_category: "SAFETY"`, and P5
-    is contracted to obey the token and nothing else -- so a compliant supervisor had no
-    reason to stop the robot. G1's named modes cover the same ground by coincidence;
-    TIMEOUT and precondition faults have no such cover.
-
-    `name` is synthesised, since a spec names its own failure modes but not its phase
-    faults, and is stable per (phase, kind) so a consumer can key on it. `reason`,
-    `expression` and `recoverable` ride along for the node's own use; the wire builder
-    reads only name/fault_category/status.
-    """
-    return {
-        "name": f"phase:{phase}:{kind}",
-        "fault_category": category,
-        "status": MonitorStatus.VIOLATED.name,
-        "reason": reason,
-        "expression": expression,
-        "recoverable": recoverable,
-    }
+# The phase machine and its two helpers live in core so the offline episode runner
+# steps the same machine; the old names stay importable from here.
+_sanitize_condition = phase_machine.sanitize_condition
+_phase_fault_entry = phase_machine.phase_fault_entry
 
 
 def _extract_aps_from_condition(condition: str) -> set[str]:
@@ -810,6 +766,11 @@ class LtlMonitorNode(Node):
         #: True while the demotion above is suspended because the envelope wire went
         #: quiet for `_LEGACY_READMIT_TICKS` clock pulses. Cleared by the next envelope.
         self._legacy_readmitted = False
+        #: Wall time of the last valid pulse, for when pulses themselves stop. The
+        #: re-admission above counts pulses, so a dead clock never triggers it and the
+        #: monitor would step on neither wire. Injected so tests can drive time.
+        self._now = time.monotonic
+        self._last_pulse_at: float | None = None
 
         # The manifest is the whole spec, latched: a GUI or any other client that
         # connects mid-mission gets it immediately instead of having to find the file
@@ -872,7 +833,7 @@ class LtlMonitorNode(Node):
         # …and whether it is watching. Published here rather than on the first
         # transition, because "no message yet" and "running" are the same silence to a
         # subscriber, and the first transition may be a pause an hour from now.
-        self._set_run_state("running", "monitor started")
+        self._set_run_state("running", api.MONITOR_STARTED)
         self.publish_legacy_state()
 
     # -- what this monitor is doing, if anything ------------------------------
@@ -1007,6 +968,7 @@ class LtlMonitorNode(Node):
             self.get_logger().warn(f"Malformed tick, ignoring: {problems}")
             return
         self._clock_seen = True
+        self._last_pulse_at = self._now()
         self.clock_seq = tick["seq"]
         self.clock_t = float(tick["t"])
         if tick["tick_hz"] > 0:
@@ -1057,14 +1019,21 @@ class LtlMonitorNode(Node):
         except Exception as exc:
             self._spec_status(False, [f"not valid JSON: {exc}"])
             return
+        # docs/api.md wraps the spec in an envelope; the legacy wire carries it bare.
+        source = "pushed"
+        if isinstance(data, dict) and isinstance(data.get("spec"), dict):
+            data, source = data["spec"], str(data.get("source") or source)
+        if not isinstance(data, dict):
+            self._spec_status(False, ["the spec is not a JSON object"])
+            return
         problems = self.validate_spec(data)
         if problems:
             self.get_logger().warn(f"Rejected pushed spec: {problems}")
             self._spec_status(False, problems, data.get("skill_name", ""))
             return
         self.get_logger().info(f"Accepted pushed spec '{data.get('skill_name','')}'")
-        self.reload_specs(spec_data=data)
-        self._spec_status(True, [], data.get("skill_name", ""))
+        error = self.reload_specs(spec_data=data, source=source)
+        self._spec_status(error is None, [error] if error else [], data.get("skill_name", ""))
 
     def validate_spec(self, data: dict) -> list[str]:
         """Problems that make a spec unrunnable here. Schema checks only happen once
@@ -1077,7 +1046,7 @@ class LtlMonitorNode(Node):
         ships one has a fault the monitor will never act on. Rejecting it here is the
         only place the author still sees the name they mistyped."""
         schema_keys = (self.adapter_manifest.get("schema") or {}).keys()
-        problems = manifest_mod.fault_category_problems(data)
+        problems = manifest_mod.fault_category_problems(data) + spec_gate.unsafe_expressions(data)
         if not schema_keys:
             return problems + spec_contract.validate_structure(data)
         return problems + spec_contract.validate(data, schema_keys)
@@ -1114,7 +1083,9 @@ class LtlMonitorNode(Node):
         #   stale sensor state and LLM warm-up hallucinations.
         if self.step_idx < 2:
             return None
-        if self.has_phases and self.phase_idx < 0:
+        # Leaving the last phase resets the index too, and that tick is often the very one
+        # on which the skill succeeds.
+        if self.has_phases and self.phase_idx < 0 and self.current_phase != phase_machine.DONE:
             return None
 
         success_cond_raw = getattr(self.spec, "terminal_success_condition", "False")
@@ -1155,37 +1126,43 @@ class LtlMonitorNode(Node):
         self.active_skill_label = label
         self.reload_specs(skill_path)
 
-    def reload_specs(self, formulas_path: str | None = None, spec_data: dict | None = None):
+    def reload_specs(self, formulas_path: str | None = None, spec_data: dict | None = None,
+                     source: str = "pushed") -> str | None:
+        """Load a spec as a new run. Returns why it could not, and then changes nothing."""
         if spec_data is not None:
             # Pushed over the load_spec topic: there is no file, and adopting one would
             # make the file watcher immediately reload over the top of it.
             self.get_logger().info("Reloading from pushed spec...")
-            spec = spec_from_dict(spec_data)
-            self.formulas_file = None
+            path, spec = None, spec_from_dict(spec_data)
         else:
             path = manifest_mod.resolve_spec_path(formulas_path or self.formulas_file)
             self.get_logger().info(f"Reloading formulas and AP specs from {path}...")
             spec = load_formulas_from_file(path)
-            self.formulas_file = path
-            if os.path.exists(path):
-                self.last_mtime = os.path.getmtime(path)
-        self.spec = spec
-        self.has_phases = bool(spec.execution_phases)
         try:
-            self.multi = MultiMonitor(
+            multi = MultiMonitor(
                 spec.all_formulas,
                 names=spec.all_names,
                 failure_modes=spec.build_failure_mode_infos(),
             )
         except Exception as exc:
             self.get_logger().error(f"Failed to build reloaded automaton: {exc}")
-            return
+            return f"the automaton cannot be built: {exc}"
+        self.spec, self.multi, self.formulas_file = spec, multi, path
+        self.has_phases = bool(spec.execution_phases)
+        if path is not None and os.path.exists(path):
+            self.last_mtime = os.path.getmtime(path)
 
         self.prev_statuses = dict(self.multi.statuses())
         self.step_idx = 0
+        # A new run: nothing of the last one may survive, its result and a pause included.
+        # The ledger keeps the tick stream, as in `_reset_for_new_skill`.
         self.halted = False
+        self.paused = False
+        self._terminal = None
+        self._has_data = False
         self._phase_fault = None
         self._reported_faults.clear()
+        self.ledger.reset()
         self._reset_phase_state()
 
         # Print new skill header and formulas/automaton table to stdout
@@ -1197,188 +1174,40 @@ class LtlMonitorNode(Node):
         print(f"{BOLD}{'─' * 64}{RESET}")
 
         _print_step_block("init", self.multi, {}, "Idle")
-        self.publish_manifest("pushed" if spec_data is not None else None)
+        self.publish_manifest(source if spec_data is not None else None)
         # A reload clears `halted` above, so a monitor that was idle is watching again.
         # Announced for the same reason the manifest is republished here: the console
         # is being told this is a different run, and "which spec" without "and it is
         # running again" leaves the previous state on the pane.
         self._set_run_state("running", "spec loaded")
         self.get_logger().info("Monitor reset successfully with new specs.")
+        return None
 
     def _update_phase_state(
         self, observation: dict[str, bool]
     ) -> tuple[str, dict | None]:
-        """
-        Advance the phase state machine one step.
+        """Advance the phase machine one step: `core.phase_machine.PhaseMachine.step`,
+        which documents the semantics. Returns (phase_name, fault)."""
+        return self._phases.step(self.spec.execution_phases, observation)
 
-        Returns
-        -------
-        (phase_name, fault)
+    # The machine's state under the names the rest of this node has always used.
+    @property
+    def _phases(self) -> phase_machine.PhaseMachine:
+        pm = self.__dict__.get("_pm")
+        if pm is None:
+            log = self.get_logger()
+            pm = self.__dict__["_pm"] = phase_machine.PhaseMachine(log.info, log.warn)
+        return pm
 
-        `fault` is None when no failure occurred, else the dict `_phase_fault_entry`
-        builds: a `verdict.failure_modes` row with the reason, the condition it came
-        from and whether it is recoverable carried alongside.
-
-        recoverable=True  → enter IDLE (e.g. progress violations, awaitable)
-        recoverable=False → halt  (e.g. invariant, timeout, precondition), subject to
-                            the intervention token -- see `_advance`.
-
-        Every guard this consults is recorded in `self._phase_guard_values`, keyed by
-        (phase index, guard name), so `verdict.phase_guards` can publish the truth the
-        machine *acted on* rather than a second evaluation of the same expression. The
-        recording is a side effect of `_eval` and of nothing else: a guard this method
-        short-circuits past is absent from the dict, and absent means `null` on the wire.
-        """
-        phases = self.spec.execution_phases
-        self._phase_guard_values = {}
-        if not phases:
-            return "Idle", None
-
-        def _eval(raw: str, default: bool, guard: tuple[int, str] | None = None) -> bool:
-            try:
-                value = bool(eval(_sanitize_condition(raw), {"__builtins__": {}}, observation))
-            except Exception:
-                # Not recorded, deliberately. The expression decided nothing -- an AP it
-                # reads was in `unknown_aps`, or it is malformed -- and the machine is
-                # falling back on `default`. Publishing `default` as this guard's value
-                # would claim the spec's condition said something it never got to say.
-                return default
-            if guard is not None:
-                self._phase_guard_values[guard] = value
-            return value
-
-        def _enter_phase(idx: int) -> tuple[str, dict] | None:
-            """Try to enter phase[idx]; return the failure if the precondition fails."""
-            p = phases[idx]
-            self.phase_idx = idx
-            self.phase_step_count = 0
-            self.phase_violation_count = 0
-            self.get_logger().info(f"Phase enter: '{p['phase']}'")
-            precond = p.get("precondition", "")
-            if precond and not _eval(precond, True, (idx, "precondition")):
-                return (
-                    p["phase"],
-                    _phase_fault_entry(
-                        phase=p["phase"],
-                        kind="precondition",
-                        category=p.get("precondition_fault_category", "PRECONDITION"),
-                        expression=precond,
-                        reason=(
-                            f"Precondition not met on entry to phase "
-                            f"'{p['phase']}': {precond}"
-                        ),
-                        recoverable=False,
-                    ),
-                )
-            return None
-
-        # ── Idle → enter phase 0 ──────────────────────────────────
-        if self.phase_idx < 0:
-            p0 = phases[0]
-            enter = p0.get("enter_condition") or p0.get("condition", "False")
-            if _eval(enter, False, (0, "enter_condition")):
-                fail = _enter_phase(0)
-                if fail:
-                    return fail
-
-        if self.phase_idx < 0:
-            return "Idle", None
-
-        idx   = self.phase_idx
-        p     = phases[idx]
-        name  = p["phase"]
-        limit = p.get("progress_violation_limit", _PHASE_VIOLATION_LIMIT)
-
-        # ── Hard invariant (immediate failure) ────────────────────
-        invariant = p.get("invariant", "")
-        if invariant and not _eval(invariant, True, (idx, "invariant")):
-            return (
-                name,
-                _phase_fault_entry(
-                    phase=name,
-                    kind="invariant",
-                    category=p.get("invariant_fault_category", "INVARIANT"),
-                    expression=invariant,
-                    reason=f"Invariant violated in phase '{name}': {invariant}",
-                    recoverable=False,
-                ),
-            )
-
-        # ── Timing: max_steps ─────────────────────────────────────
-        timing    = p.get("timing_bounds", {})
-        max_steps = timing.get("max_steps")
-        if max_steps is not None and self.phase_step_count >= max_steps:
-            return (
-                name,
-                _phase_fault_entry(
-                    phase=name,
-                    kind="timeout",
-                    category="TIMEOUT",
-                    # A timeout is counted in ticks, not sensed: no condition was
-                    # evaluated, so no sensor's freshness bears on it.
-                    expression="",
-                    reason=(
-                        f"Phase '{name}' timed out: {self.phase_step_count} steps "
-                        f"elapsed (max={max_steps})"
-                    ),
-                    recoverable=False,
-                ),
-            )
-
-        # ── Progress condition (counted violations) ───────────────
-        progress_condition = p.get("progress_condition", "True")
-        if not _eval(progress_condition, True, (idx, "progress_condition")):
-            self.phase_violation_count += 1
-            self.get_logger().warn(
-                f"Phase '{name}' progress violation {self.phase_violation_count}/{limit}"
-            )
-            if self.phase_violation_count >= limit:
-                return (
-                    name,
-                    _phase_fault_entry(
-                        phase=name,
-                        kind="progress",
-                        category="PROGRESS",
-                        expression=progress_condition,
-                        reason=(
-                            f"Phase '{name}' progress conditions violated {limit} "
-                            f"consecutive step(s)"
-                        ),
-                        recoverable=True,  # await new skill execution
-                    ),
-                )
-        else:
-            if self.phase_violation_count > 0:
-                self.get_logger().info(f"Phase '{name}' progress restored")
-            self.phase_violation_count = 0
-
-        # ── Exit condition (respects min_steps) ───────────────────
-        # `and` short-circuits, so below min_steps the exit condition is never
-        # evaluated -- and never recorded. That is the honest report: the machine did
-        # not ask whether it could leave, so the wire says `null` rather than `false`.
-        min_steps = timing.get("min_steps", 0)
-        if self.phase_step_count >= min_steps and _eval(
-            p.get("exit_condition", "False"), False, (idx, "exit_condition")
-        ):
-            next_idx = self.phase_idx + 1
-            if next_idx < len(phases):
-                np_ = phases[next_idx]
-                np_enter = np_.get("enter_condition") or np_.get("condition", "True")
-                if _eval(np_enter, True, (next_idx, "enter_condition")):
-                    self.get_logger().info(f"Phase: '{name}' → '{np_['phase']}'")
-                    fail = _enter_phase(next_idx)
-                    if fail:
-                        return fail
-            else:
-                self.get_logger().info(f"Phase '{name}' complete — all phases done")
-                self.phase_idx = -1
-                self.phase_step_count = 0
-                return "Done", None
-
-        self.phase_step_count += 1
-        if 0 <= self.phase_idx < len(phases):
-            return phases[self.phase_idx]["phase"], None
-        return "Idle", None
+    phase_idx = property(lambda self: self._phases.idx,
+                         lambda self, v: setattr(self._phases, "idx", v))
+    phase_step_count = property(lambda self: self._phases.step_count,
+                                lambda self, v: setattr(self._phases, "step_count", v))
+    phase_violation_count = property(
+        lambda self: self._phases.violation_count,
+        lambda self, v: setattr(self._phases, "violation_count", v))
+    _phase_guard_values = property(lambda self: self._phases.guard_values,
+                                   lambda self, v: setattr(self._phases, "guard_values", v))
 
     def _reset_phase_state(self) -> None:
         self.phase_idx = -1
@@ -2158,7 +1987,29 @@ class LtlMonitorNode(Node):
         """
         if self.check_formulas_file_changed():
             self.reload_specs()
+        self._readmit_legacy_if_the_clock_died()
         self.publish_legacy_state()
+
+    def _readmit_legacy_if_the_clock_died(self) -> None:
+        """The pulse-counted re-admission, for the case it cannot see: no pulses at all.
+
+        An evaluator numbers its envelopes with the clock's seq, so when the clock dies
+        the envelopes stop too, and the legacy copy is still demoted. Same threshold as
+        the pulse rule, measured in the clock's own periods of wall time. Re-admitting
+        only restores what this monitor did before the envelope existed; the next
+        envelope demotes the legacy wire again.
+        """
+        if (not self._envelope_seen or self._legacy_readmitted
+                or self._last_pulse_at is None or not self.tick_hz):
+            return
+        quiet_s = self._now() - self._last_pulse_at
+        if quiet_s < _LEGACY_READMIT_TICKS / self.tick_hz:
+            return
+        self._legacy_readmitted = True
+        self.get_logger().warn(
+            f"No clock pulse for {quiet_s:.1f} s and {api.OBSERVATION} is quiet; letting "
+            f"the legacy wire step again until an envelope returns."
+        )
 
     def _legacy_failure_modes(self, verdict: dict) -> list[dict]:
         """`/ltl/state_description`'s `named_failure_modes`, graded exactly as the

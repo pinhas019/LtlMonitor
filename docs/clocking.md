@@ -109,7 +109,9 @@ per-tick window; the tick folds it by a declared per-key policy.
 | `max`, `mean`, `first`, `any`, `all` | available; declared per key in the adapter descriptor |
 
 A key with no sample this tick **holds its previous value** — zero-order hold is preserved,
-and `data_health[source].refreshed` is what says the number is stale rather than steady.
+and `data_health[source].refreshed` is what says the number is stale rather than steady
+(no decoded message within the source's `max_age_s`; `samples_this_tick` says whether this
+particular tick got one).
 
 ### Why `min` on `min_range`, and what it costs
 

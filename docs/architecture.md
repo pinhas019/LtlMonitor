@@ -70,6 +70,7 @@ flowchart LR
 | `clock` | one per tier | [P1](packages/P1-clock.md) | pulses `/monitor/tick` and serves `/api/clock` — queryable and steppable with no ROS and no gateway present |
 | `evaluator` | robot | [P3](packages/P3-evaluator.md) | no clock → free-runs at its own `tick_hz` and marks the stream `clock: internal`; no monitor → still publishes |
 | `monitor` | robot (tier 1) and server (tier 2) | [P4](packages/P4-monitor.md) | idles, publishes its manifest, accepts a pushed spec |
+| `skills` | robot, only when the host config has a `skills` section | [skills.md](skills.md) | no host catalogue → reports no skills and pauses the monitor; no model → skills are `failed` with the reason, runs are not judged |
 | `supervisor` | robot | [P5](packages/P5-supervisor.md) | subscribes verdicts, enforces nothing until `enabled` |
 | `gateway` | server | [P6](packages/P6-gateway.md) | serves an empty API |
 | `frontend` | anywhere | [P7](packages/P7-frontend.md) | `--mock`: the whole UI with no ROS and no gateway |
@@ -87,7 +88,7 @@ stream. Two clocks driving one trace is the bug this rule prevents.
 |---|---|---|---|---|---|
 | **sensor schema** | key → prose + default, per robot family | integrator | `skill_monitor/adapters/nav_schema.json` | `/config/adapters/` | evaluator (validates `sensor_eval`), describer (prompt), monitor (validates a pushed spec — **via `/monitor/adapter`, not the file**), frontend (sensor table) |
 | **adapter descriptor** | topics → fields → keys, `tick_hz`, per-source health | integrator | `skill_monitor/adapters/<robot>.json` | `/config/adapters/` | **evaluator only**; its manifest travels on `/monitor/adapter` |
-| **skill spec** | APs, LTL, phases, terminals — per skill | describer or human | `skill_monitor/specs/formulas_<skill>.json` | `/config/specs/` | **monitor only**; its content travels on `/monitor/manifest` |
+| **skill spec** | APs, LTL, phases, terminals — per skill | describer or human | `skill_monitor/specs/formulas_<skill>.json` | `/config/specs/`; generated ones in the config's `cache_dir` | **monitor only**; its content travels on `/monitor/manifest`. The skills node hands the monitor each running skill's spec on `/monitor/load_spec` |
 | **AP rules** | `"True when <python expr>"` | — | inside the spec | — | evaluator executes them; `spec_contract` validates them against the schema |
 | **verdict records** | per-tick verdicts + episode fold | monitor | — | `/data/verdicts` | analysis, ablation |
 | **automaton renders** | `output/*.png` at spec load | monitor | — | `/data/output` | humans |
@@ -114,7 +115,7 @@ over completely different topics:
 
 | adapter | topics |
 |---|---|
-| `real_g1` | `/t265/odom/sample`, `/next_waypoint`, `/depth_anything/points`, `/path_manager/status`, `/vision/goal_similarity` |
+| `real_g1` | input slots only (`odom`, `goal`, `points`, `status`, `vision`, `camera`): the host binds them to its topics, see [Integrating a host](../README.md#integrating-a-host) |
 | `mujoco` | `/odom`, `/goal_pose`, `/scan`, `/navigate_to_pose/_action/status`, `/vision/goal_similarity` |
 | `isaac_lab` | `/odom`, `/goal_pose`, `/g1/lidar/points`, `/navigate_to_pose/_action/status`, `/vision/goal_similarity` |
 
@@ -164,8 +165,27 @@ claim; the exclusion count when it fails is the fidelity report.
    [clocking.md](clocking.md#two-bugs-this-exists-to-fix): `nav_stuck` debounces 10 s on the
    robot and **never fires** in sim. Until P2 lands, sim and real verdicts are not comparable.
 
-Two invariants worth asserting in tests rather than prose: every shipped descriptor exposes
-the same schema keys, and the monitor package never reads `skill_monitor/adapters/`.
+Two invariants worth asserting in tests rather than prose: every shipped *navigation*
+descriptor exposes the same schema keys, and the monitor package never reads
+`skill_monitor/adapters/`.
+
+**A second skill, on a system seen only from outside.** `g1_pick_place_sim` is a
+manipulation descriptor. It composes neither fragment: its schema is inline, derived from a
+sensor scheme rather than from code. Its spec, `formulas_g1_bottle_grab.json`, runs on the
+same engine. The episodes are replayed as topics by `skill_monitor/sim/episodes.py`; see
+[black_box_episodes.md](black_box_episodes.md). The nav-only pins in
+`tests/test_adapter_spec.py` iterate `NAV_ADAPTERS` for this reason.
+
+The phase machine is `core/phase_machine.py`; `monitor_node` and the episode runner
+both step it, so a phase the viewer shows offline is the phase the monitor is in live.
+`deploy/docker-compose.episode.yml` runs one episode through the live services
+(player → evaluator → monitor → console). The batch path below does not use them.
+ Episodes are evaluated in one process
+inside the monitor image (`episodes eval`), which writes `results.csv` and per-tick traces.
+A stdlib page, `skill_monitor/sim/viewer.py`, serves them to a browser on the host. It
+is an offline viewer beside the P7 console, not part of it: the console renders a live
+stream and has no episode list. UML for this path:
+[uml/black_box_episodes.md](uml/black_box_episodes.md).
 
 ## Deployment
 
@@ -174,6 +194,7 @@ the same schema keys, and the monitor package never reads `skill_monitor/adapter
 | robot | `deploy/docker-compose.robot.yml` | clock, evaluator, monitor tier-1, supervisor |
 | server | `deploy/docker-compose.server.yml` | clock, monitor tier-2, gateway, frontend |
 | sim | `sim/docker-compose.sim.yml` | mujoco, nav2, clock, evaluator, monitor, foxglove, dozzle |
+| sim (G1 walking) | `sim/mujoco_g1/docker-compose.yml` | mujoco_ros2_control G1, walking policy, awesome-humanoid `loco_server.py` (mounted `:ro`), monitor 1.0.0, harness; `docker-compose.view.yml` adds the MuJoCo viewer, `docker-compose.nav.yml` the pc navigator (path_manager + movement_layer, mounted `:ro`) driving a circle, `docker-compose.operator.yml` the pc nav GUI + G1 console + control_layer; see [sim/mujoco_g1/README.md](../sim/mujoco_g1/README.md) |
 | dev overlay | `deploy/docker-compose.dev.yml` | the live source mount, applied over any of the above |
 
 Volumes: `/config` read-only (adapters + specs), `/data` read-write (verdicts + renders).

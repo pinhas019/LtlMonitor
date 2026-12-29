@@ -2,9 +2,195 @@
 
 **Newest session first.** Sessions 1–4 below are kept for the decisions they record,
 not for their status lines — every "unpushed", test count, `/ltl/*` topic name and git
-rule in them is out of date. **Session 5 is the current state.** The one part of
+rule in them is out of date. **The top session is the current state.** The one part of
 session 4 that is not superseded is its closing section on the G1 run; that is still
 the plan.
+
+---
+
+# Session 10: the monitor follows the robot's own skills (2026-12-29)
+
+Branch `backend/feat-skill-discovery`, off `dev`, **not pushed**. Version 1.1.0, not tagged.
+
+- New: `skills` section in the host config, `/monitor/skills`, `backend/skills_node.py`.
+  Read [docs/skills.md](docs/skills.md) first.
+- Checked live in the **built** robot image (real ROS and Spot, no mounts): ReLink's golden
+  catalogue, a fake orchestrator, a scripted model; then again with this branch's source mounted
+  and a **real local model** (llama.cpp, Qwen3.5-4B). A two-step recipe got SUCCESS then
+  FAILURE; a skill announced at run time got SUCCESS, and FAILURE when it hung. ReLink's real
+  `Orchestrator` class (pc `2c9d86b3`), run offline, is read correctly: recipe, direct goal,
+  pause, abort. Not run: ReLink's live graph.
+- **The model is local, on llama.cpp** (operator's call, 2026-12-29). Free-form writing (`generated`)
+  passes 1 of 6 with Qwen3.5-4B, so the new `guided` source has it only pick faults: 18 of 18, about
+  5 s each. Numbers and limits: [docs/skills.md](docs/skills.md). No cloud model was tried.
+- Existing bugs fixed on the way: `terminal: SUCCESS` was lost when the last phase ended on
+  that tick; `spec_status` said ok for an automaton that could not be built; a pushed spec
+  kept the pause and the result of the run before.
+- **It has its own llama.cpp server**, not tasm's (operator's call): `deploy/Dockerfile.llm`. Both
+  built images ran together on the dev PC, including the model leaving the GPU and coming back.
+  Not run on Thor or any aarch64 machine.
+- **Next:** push and open the PR; tag v1.1.0; then ReLink. Config: a `skills` section in
+  `pc/skill_monitor.yaml`, a component `skill_llm` in `pc/external_components.yaml` with its
+  `pc/skill_llm.yaml`, and their schemas. pc: the image `deploy/Dockerfile.llm` in the Jetson profile,
+  the `releases.lock` pin, and a `gpu` switch in `lib/external.py`, whose fixed container has no GPU
+  today. The model file goes to `var/pc/trav_skill_llm/`. `/orch/state` is not in ReLink's
+  interfaces contract today.
+  The tablet does not show `/monitor/skills`: ReLink's `monitor_gw.py` forwards only the
+  verdict, manifest and adapter.
+
+---
+
+# Session 9: the sim work lands on dev (2026-12-23)
+
+Back after a week away. `git log --oneline origin/dev` is the current answer; the SHAs
+below are as of this entry.
+
+- **#47 merged** (`sim/feat-mujoco-g1-loco`, rebase-merge; `dev` has linear history, so
+  `gh pr merge --rebase`, never `--merge`). CI had been red since 10 Dec on two suite
+  tests:
+  - `test_no_hardcoded_topic_literals`: `harness.py` and `nav/nav_check.py` now import
+    `VERDICT` from `skill_monitor.core.api`. Both compose files mount
+    `../../skill_monitor:/app/skill_monitor:ro` next to the script, so the import
+    resolves in the container (api.py and the package inits are stdlib-only).
+  - `test_every_text_read_and_write_names_its_encoding`: `encoding="utf-8"` on 34
+    calls under `sim/mujoco_g1`.
+  - Run these two tests on a **tracked-files-only copy** (`git ls-files | cp --parents`).
+    The worktree's git-ignored `sim/mujoco_g1/var/live/` (a copy of the stack) trips
+    both tests locally and never reaches CI.
+- **#48 merged** (`sim/feat-pick-place`, Session 8). Rebased onto #47, then onto `dev`
+  after #47 merged. One more commit adds 5 encodings from the pick work. `dev` is at
+  `e607ff4`.
+- `paper/ral-draft` pushed (CI green), no PR. It now sits behind `dev`.
+- Local `dev` reset to `origin/dev`; it held only pre-rebase copies.
+- **#44's `data_health`, on `dev`'s timer** (operator's call: keep the timer, take
+  `data_health`; branch `backend/feat-data-health`). The evaluator now publishes
+  `api.OBSERVATION`, numbered by the clock's `seq` (its timer still drives everything),
+  with per-source `data_health` and `unknown_aps`. Details and what was left out (bounded
+  LLM queue among them) in `docs/packages/P3-evaluator.md` "Status". #44 is superseded;
+  #44 closed. #45 (`deploy/feat-robot-recorder`) rebased onto `dev` without #44's
+  commits; its August resume notes (the G1 milestone-2 run, the live TRAV run) were
+  written against #44's resume and are kept in git, not here: `git show 3e0fe22:RESUME.md`
+  and `git show d09d422:RESUME.md`.
+- The verdict-topic import (#47) was checked by the suite, not by running either compose
+  harness: re-run them with the Session 7 harness item below.
+- Still open from earlier sessions:
+  - promote `dev` -> `main` with a version bump (`main` is at the 27 Aug promotion)
+  - Session 6's `TODO(ask)` items
+  - Session 7's harness re-run on the new host binding
+  - Session 8's pick run from the app tab
+- Untracked in `~/skillMonitor`: `temp.md` (a UML/tick walkthrough) and
+  `Frames/rl_results_failed_20261111`.
+
+---
+
+# Session 8: the pc's box pick in the sim (branch sim/feat-pick-place, worktree ~/skillMonitor-sim-pick, 2026-12-14)
+Plan, highest risk first; one commit each:
+- M1 DONE: `maps/pick.yaml` (table + free X-marked box) and `make_scene.add_body`; the pc's detector finds it offline.
+- M2 DONE: the render depth on `/camera/aligned_depth_to_color/image_raw` (32FC1 m; the pc reads it as the D435i 16UC1).
+- M3 DONE: `arm_sdk.py` answers `rt/lowstate` + `rt/arm_sdk`; the sim agent runs the release's arm row. Checked: arm_server -> READY_Q within 8 mm, standing.
+- M4 DONE: arms at arm_server's gains (60/1.5), Inspire hand boxes (the MJCF rubber hands do not collide), box handles, arms down in the keyframe. The pc's BoxPickSkill + real arm_server: held 3/3.
+- M5 DONE (config): console seeds pick_place camera g1_head; docker-compose.pick.yml. Pick 5/5, place OK (skill level). NOT yet run from the app tab via the console (needs the user's stack down: fixed ports, domain 0).
+
+---
+
+# Session 7: the monitor on a walking MuJoCo G1, all in docker (2026-12-09)
+
+Branch `sim/feat-mujoco-g1-loco` (worktree `~/skillMonitor-sim`), `sim/mujoco_g1/`.
+mujoco_ros2_control (apt) runs the G1, Unitree's policy walks it, and awesome-humanoid's
+`loco_server.py` (mounted `:ro` into `loco` only) drives it. Monitor 1.0.0 (`real_g1`)
+watches over topics only. `docker compose up --abort-on-container-exit --exit-code-from
+harness` passes: live, then a 2 m walk with no false fall, then a push leading to
+`fell_over` VIOLATED and ABORT. `-f docker-compose.nav.yml`: awesome-humanoid's pc
+`path_manager` (raw camera cloud, A*) + `movement_layer` drive the policy round a 1.5 m
+circle, 2 laps, real `/path_manager/status` (4/5 PASS, the FAIL a stale health file, fixed).
+`-f docker-compose.operator.yml`: the pc nav GUI sets waypoints and g1_console drives
+(MANUAL/AUTO) through control_layer; off the robot because LOCAL_DIR has no agent pin/token.
+Console START ALL/rows fail by design (sudo, trav images, :ro pc); close with `compose down`
+(sim segfaulted once 3 s after the GUIs were closed, 2026-12-10). Joint states: `/joint_states`.
+Camera: 640x480 RGB at the G1 head mount -> the pc's Depth Anything (`depth` service; CPU 1.3 s/frame, GPU overlay 7.4 Hz).
+GPU (2026-12-10): toolkit installed; run with `-f docker-compose.gpu.yml` (camera 7.9 Hz, depth 7.4 Hz, load 4.6).
+OPEN: AUTO on the GPU not tested yet (on CPU it fell). The robot steps in place at zero command (policy; a PD stand falls, see README).
+Viewer: without the GPU overlay software GL, capped at 2 threads; press `3` for the robot. Watch it with `-f docker-compose.view.yml` (MuJoCo viewer on X; press
+`3` for the robot). The old `~/sim2real_isaac/mujoco_g1` is deleted. See `sim/mujoco_g1/README.md`.
+Monitor host config = the robot's (2026-12-13): `monitor/host.yaml` now equals config 1.0.50 `pc/skill_monitor.yaml` (odom `/t265/odom/sample`, points `qos: sensor_data`, goal `/next_waypoint`); checked by the image's `host_config check`. NOT yet re-run: the harness (walk + push) on the new binding. Monitor image source `deploy/feat-thor-row` (1bf77ef) is not on origin: another pc cannot build it yet.
+
+SIM2REAL PLAN (user 2026-12-13: "do it all"; as close to the real system as possible). Milestones, each a commit:
+- M1 falls: live stack fell 2 of 3 starts in the maze; isolated sim+policy (falltest: own ROS/loco domains,
+  `-p g1test`) stands 6/7 incl. viewer, timing exact. Loco now logs every velocity/FSM change -> rerun full stack.
+- M2 camera at the real hand-eye calibration (pelvis, pick_place.yaml g1_head mount). Done in code.
+- M3 T265-like odom node -> /t265/odom/sample (scale error, yaw random walk, noise); drop sim odom overrides.
+- M4 overlay minimal: grid_max_age (GPU fast now), speeds (policy saturates at its trained range like the
+  firmware), planner cf_dwa_move + path_seek with a sim head-servo service (/head/set_pose, /head/state).
+- M5 image realism: textures, noise/blur, color 640x480 at 30 fps like system.yaml.
+- M6 DONE (2026-12-13): console mode (docker-compose.console.yml): real g1_console + START ALL on
+  var/live; robot agent in sim mode (g1agent/), pcshim, `live` setup service (GH_TOKEN). Rows up;
+  config push OK; pick_planner rc 3 + head fail as on the real pc.
+- M1: falls now logged + auto-reset (`[policy] FELL`, tested by a forced wall fall): read the policy log to time the idle falls.
+- M8 DONE: sim MID-360 (ros/mid360.py, agent lidar row) -> /livox/lidar 10 Hz; the release's lidar_input reads it
+  with its default mount knobs. Docs: sim/mujoco_g1/docs/system.md + docs/uml/ (4 diagrams, rendered).
+- M7 DONE (e650a5d): the shake was the arm/waist joints' missing armature (wrist PD buzz); fixed in
+  make_scene + StandBalance -> live idle roll sd 0.01 deg, 1 mm/10 s. FSM lock/damp/zero act on the sim
+  (26f347c loco APIs). Open: the unexplained idle fall (now logged), M5 image realism.
+- M7 a locomotion policy that stands still (checked offline first: 30 s idle, cm drift, walks 0.3 m/s).
+Config: containers mount SIM_CONFIG (var/config = git archive of config a5ff6fa, 1.0.47, matches pc 1.0.24).
+
+---
+
+# Monitor 1.0.0 — a standalone, versioned monitor with a YAML contract (2026-12-08, branch deploy/feat-thor-row)
+
+- **Standalone release.** `VERSION` 1.0.0 (tags `v<VERSION>`). Hosts pin a version and
+  integrate only through YAML: the contract `skill_monitor/interface/{inputs,outputs}.yaml`
+  (generated, `python3 -m skill_monitor.interface [--check]`) and their own host config
+  (`skill_monitor/host_config.py`: adapter, spec, tick_hz, slot -> topic bindings).
+- **`real_g1.json` holds input slots only**, with no robot topic names. Bindings are
+  strict: unknown or unbound required slots are errors (`adapter_spec.bind`,
+  `unbound_required`). QoS `sensor_data` is added for best-effort publishers. The sim
+  descriptors keep their own sim topics as defaults.
+- **One container:** `deploy/Dockerfile.robot` (+ `robot_install.sh`, `robot_entry.sh`):
+  clock + evaluator + passive monitor, input `MONITOR_CONFIG`. Built and smoke-tested with
+  `--network none`: a bad config exits 1, and a good one subscribes to the bound topics.
+- **PyYAML** is now a dependency (pyproject, test image).
+- **Next:** merge and tag v1.0.0. The robot side then pins it and supplies its host config.
+  Grasp is blocked until the robot publishes joint states, IMU and hand contacts.
+
+---
+
+# Session 6 — the monitor on a system it cannot see, and an RA-L draft (2026-11-30)
+
+**Rule from the operator (do not re-litigate):** the monitor gets a skill description,
+a sensor scheme (JSON or free text) and topic data, and **never the system's code**.
+That includes awesome-humanoid: no clone, no submodule, no reading its source. If an API
+detail is missing, ask the operator, who approves it by hand.
+
+**Second rule (2026-11-30, do not re-litigate): RAW SENSOR TOPICS ONLY.** Camera, joint
+encoders, IMU gravity, odometry (`root`), hand contact forces. Never the bottle's sim
+pose, never stack outputs (controller_mode, vla_*, rl.*). The bottle is perceived from
+the camera: classic vision + a VLM over the OpenAI API (prompt generated from the spec,
+structured JSON answer). Dashboard = the existing live console (`frontend/web.py`).
+Enforced by `raw_messages()` in `sim/episodes.py` and tests in `tests/test_g1_bottle_grab.py`.
+The 121/129 numbers (and the paper's tables) used the bottle pose: superseded.
+Viewer also shows the product automaton (CombinedSkillSpec) per tick with the taken edge,
+and the LLM texts (core/llm_prompt.py: evaluator text prompt moved there, byte-identical;
+vision request + JSON schema generated from spec `vision_aps`, NOT sent -- needs key+model).
+Viewer :8092 shows per episode: verdict + phase per tick, Spot automata with current state,
+raw topics (last message, age, rate), spec with live values. Phase machine moved to
+`core/phase_machine.py` (one implementation, live + offline). Raw-topic result: 121/129, falls
+caught via grasp loss in 36/53. Traces: output/episodes_monitor (eval --traces).
+Live chain works: `deploy/docker-compose.episode.yml` (player → evaluator → monitor → console
+:8080), checked on one episode, with phases, automata and camera echo visible. Next: camera
+perception (needs OPENAI_API_KEY from the operator + model choice), re-run, paper numbers.
+
+- Branch `integration/humanoid-episodes` (off `dev`), unpushed.
+- Commits as `aburmad <aburmad@post.bgu.ac.il>` (repo-local config, set this session).
+- Done:
+  - G1 bottle-grasp adapter and spec, derived from `specs/descriptions/`
+  - `skill_monitor/sim/episodes.py`, which replays episodes as topics and evaluates them
+  - [docs/black_box_episodes.md](docs/black_box_episodes.md), with the first numbers on a sim-time clock: 121/129 failures caught; the 8 misses are the 7 visual-glitch rejects plus one episode whose labels contradict each other
+  - **No false-alarm rate yet:** the data has failed episodes only
+  - The run is in-process, not through ROS; the live path still lacks `state_fresh` and `camera_fresh` (see the doc)
+  - Episode viewer (GUI): `eval --traces DIR` writes per-tick traces; `python3 -m skill_monitor.sim.viewer <data> --results … --traces …` browses them on the host (no Spot), checked with headless Chrome on a knocked-over episode and a manual reject. Architecture, install and run are in the doc, UML in `docs/uml/black_box_episodes.md` (rendered with `minlag/mermaid-cli:11.4.2`)
+- **First thing to do:** answer the `TODO(ask)` items in `specs/descriptions/g1_sim_sensors.json` (contact-group order, quaternion layout, controller_mode values); get the 93 successful episodes for precision; ask about the contradictory `2213__tapered…/ep_0001` labels.
+- **Then:** the RA-L draft in `paper/` (branch `paper/ral-draft`).
 
 ---
 
@@ -722,3 +908,8 @@ without a robot.
   Any launch script passing `--adapter real_g1` gets the declarative one.
 - Push `dev`. See `CONTRIBUTING.md` for the branching convention
   adopted this session: `<layer>/<type>-<topic>`, one branch per coherent change.
+- 2026-11-30: viewer Monitor tab names the violated AP of the whole-spec automaton (cause on sink entry + currently false).
+- 2026-11-30: viewer Spec tab shows the spec-generation prompt (description + adapter keys -> APs).
+- 2026-11-30: viewer Test panel: verdict vs ground truth, F1 (upper bound: no successes yet).
+- 2026-11-30: Spec tab shows the model's reply to the spec-generation prompt (episodes genspec records it); none recorded yet, no LLM reachable.
+- 2026-11-30: Sonnet (subagent) generated a spec via genspec --replies (1 repair); eval --spec on 129 eps: 121/129, F1 0.968 UB, same as hand spec. Viewer :8093 = output/episodes_sonnet.

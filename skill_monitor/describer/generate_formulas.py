@@ -2,6 +2,7 @@
 import ast
 import json
 import keyword
+import os
 import re
 import urllib.request
 import argparse
@@ -95,7 +96,9 @@ def _build_request(
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    req.add_header("Authorization", "Bearer dummy-key")
+    # The real key only to OpenAI itself; never to another endpoint.
+    key = os.environ.get("OPENAI_API_KEY") if "api.openai.com" in api_url else None
+    req.add_header("Authorization", f"Bearer {key or 'dummy-key'}")
     return req, is_openai
 
 
@@ -514,7 +517,8 @@ CRITICAL RULES:
    - timing_bounds: object with "max_steps" (required) and optionally "min_steps"
 
 8. named_failure_modes: one entry per global failure mode that should trigger a named halt
-   anywhere during execution (not just within a phase). Use G(!) formulas for safety properties.
+   anywhere during execution (not just within a phase). The formula states what must ALWAYS
+   hold: G(!bad_ap) for a bad condition, G(good_ap) for a good one. Never G(!good_ap).
    Each entry: name, formula (LTL), fault_category (e.g. "SAFETY", "NAVIGATION"), description.
 
 Respond with a single valid JSON object:
@@ -580,7 +584,8 @@ exactly as it was. Respond ONLY with the JSON object."""
 
 
 def generate(skill_desc: str, schema=None, api_url: str = DEFAULT_API_URL,
-             model: str = DEFAULT_MODEL, llm=None, attempts: int = 2):
+             model: str = DEFAULT_MODEL, llm=None, attempts: int = 2, check=None,
+             guidance: str = ""):
     """Free-language description -> (spec, remaining problems).
 
     Generate, check the result against the robot's schema, and hand the failures back
@@ -588,17 +593,20 @@ def generate(skill_desc: str, schema=None, api_url: str = DEFAULT_API_URL,
     -> dict) so this whole loop is testable against a scripted model with no live run.
 
     Returns the best spec produced and the problems that survived; a caller decides
-    whether to push it. Never raises on a bad model reply -- an empty spec with the
+    whether to push it. `check(spec) -> problems` replaces the plain contract check (the
+    skills node passes core/spec_gate); `guidance` is added to the first prompt.
+    Never raises on a bad model reply -- an empty spec with the
     problems attached is more useful to a GUI than a traceback.
     """
     schema = schema if schema is not None else default_schema()
     llm = llm or query_llm
     keys = list(_docs(schema))
+    check = check or (lambda s: spec_contract.validate(s, keys))
     spec, problems = {}, ["model returned nothing"]
 
     for attempt in range(max(1, attempts)):
         prompt = (
-            formulas_prompt(skill_desc, schema) if attempt == 0 else
+            formulas_prompt(skill_desc, schema) + guidance if attempt == 0 else
             REPAIR_PROMPT.format(problems="\n".join(f"  - {p}" for p in problems),
                                  schema=schema_prompt(schema))
             + "\n\nThe specification:\n" + json.dumps(spec, indent=2)
@@ -610,8 +618,11 @@ def generate(skill_desc: str, schema=None, api_url: str = DEFAULT_API_URL,
         if not isinstance(candidate, dict) or not candidate:
             return spec, ["model did not return a JSON object"]
 
-        candidate, warnings = _validate_and_fix(candidate)
-        problems = spec_contract.validate(candidate, keys)
+        try:
+            candidate, _ = _validate_and_fix(candidate)
+            problems = check(candidate)
+        except Exception as exc:          # wrong shapes: the model can still be told
+            problems = [f"the JSON does not have the requested shape ({type(exc).__name__}: {exc})"]
         spec = candidate
         if not problems:
             return spec, []

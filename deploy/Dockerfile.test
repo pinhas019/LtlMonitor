@@ -47,12 +47,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# pytest and nothing else, matching [project.optional-dependencies] test in
+# pytest and PyYAML, matching [project.optional-dependencies] test in
 # pyproject.toml exactly. pyproject.toml deliberately declares no install_requires --
 # rclpy and spot come from the ROS environment, and core/ needs neither -- so this one
 # line is the whole dependency set. A second line here means either the suite has
 # stopped being pure Python or this file has stopped matching the project it tests.
-RUN pip install --no-cache-dir pytest
+RUN pip install --no-cache-dir pytest "PyYAML>=5.4"
 
 WORKDIR /app
 

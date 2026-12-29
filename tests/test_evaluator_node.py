@@ -1,7 +1,7 @@
 """What the evaluator announces about the robot, driven without a ROS graph.
 
-`backend/evaluator_node.py` is P3's and still on the legacy wire, so most of it is not
-pinned here. One thing is: **the adapter manifest goes out on both wires.**
+Two things are pinned: **the adapter manifest goes out on both wires**, and (at the end
+of the file) **api.OBSERVATION**: evaluated on this node's timer, numbered by the clock.
 
 That payload had subscribers on the new wire and no publisher. The monitor listens on
 `api.ADAPTER` and `/ltl/adapter` both, the gateway serves `api.ADAPTER` as a latched
@@ -33,16 +33,23 @@ from rclpy.qos import DurabilityPolicy                                     # noq
 from skill_monitor.backend.adapters.declarative import DeclarativeAdapter  # noqa: E402
 from skill_monitor.backend import evaluator_node                            # noqa: E402
 from skill_monitor.backend.evaluator_node import GenericClientNode         # noqa: E402
-from skill_monitor.core import api                                         # noqa: E402
+from skill_monitor.core import adapter_spec, api                            # noqa: E402
 
 LEGACY_ADAPTER = evaluator_node._LEGACY_ADAPTER
+
+
+def host_bindings(descriptor="real_g1"):
+    """A slot-only descriptor (real_g1) bound the way a host binds it, to test topics."""
+    slots = [x.id for x in adapter_spec.load(descriptor).sources if x.topic is None]
+    return {sid: {"topic": f"/test/{sid}"} for sid in slots} or None
 
 
 def a_node(descriptor="real_g1"):
     """The evaluator over a shipped descriptor. `api_url` is never called: the G1 spec
     is rule-based, so no atomic proposition is ever queued for a model."""
-    return GenericClientNode(DeclarativeAdapter(descriptor=descriptor),
-                             api_url="http://127.0.0.1:0/unused", model="none")
+    return GenericClientNode(
+        DeclarativeAdapter(descriptor=descriptor, bindings=host_bindings(descriptor)),
+        api_url="http://127.0.0.1:0/unused", model="none")
 
 
 def published(node, topic):
@@ -121,3 +128,202 @@ def test_every_shipped_descriptor_announces_itself(descriptor):
     assert payload["adapter"] == descriptor
     assert payload["sources"], f"{descriptor} announced no sources at all"
     assert api.validate_adapter(payload) == []
+
+
+# =============================================================================
+# api.OBSERVATION: driven by this node's timer, numbered by the clock
+# =============================================================================
+#
+# The worker is a live daemon thread, so a test that queued a real snapshot would race
+# it for the item. `armed` swaps in a queue the worker can never drain, and the tests
+# hand the captured snapshot to `_process_evaluation` themselves.
+
+import queue as _queue  # noqa: E402
+import time as _time  # noqa: E402
+
+from std_msgs.msg import String  # noqa: E402
+
+LEGACY_EVALUATIONS = evaluator_node._LEGACY_EVALUATIONS
+
+
+class _Capture:
+    """Stands in for `query_queue`: keeps what is put, hands the worker nothing."""
+
+    def __init__(self):
+        self.items = []
+
+    def put(self, item):
+        self.items.append(item)
+
+    def qsize(self):
+        return len(self.items)
+
+    def get(self, timeout=None):
+        _time.sleep(timeout or 0)
+        raise _queue.Empty
+
+
+def armed(aps=("upright",), descs=None):
+    node = a_node()
+    node.query_queue = _Capture()
+    node.idle = False
+    node.required_aps = list(aps)
+    node.state_desc = {"skill_name": "nav", "ap_descriptions": descs or {
+        "upright": "True when upright_flag > 0.5."}}
+    return node
+
+
+def a_pulse(seq, t=None):
+    return String(data=json.dumps(api.build_tick(
+        seq=seq, t=float(seq) if t is None else t, tick_hz=1.0, mode="wall", t0=100.0)))
+
+
+def one_tick(node):
+    """One timer tick, then the worker's half of it, synchronously."""
+    node.evaluate_and_publish()
+    node._process_evaluation(node.query_queue.items.pop())
+
+
+def observations(node):
+    return [json.loads(m) for m in published(node, api.OBSERVATION)]
+
+
+def test_with_no_clock_the_observation_carries_its_own_count():
+    node = armed()
+    one_tick(node)
+    one_tick(node)
+    sent = observations(node)
+    assert [o["seq"] for o in sent] == [1, 2]
+    assert {o["clock"] for o in sent} == {"internal"}
+    assert all(api.validate_observation(o) == [] for o in sent)
+
+
+def test_once_a_clock_pulses_the_observation_carries_its_seq_and_only_once():
+    """The monitor admits by seq against the clock's own; a private count would be
+    refused. The timer may run faster than the clock: one observation per clock tick,
+    while the legacy wire keeps one per timer tick as before."""
+    node = armed()
+    node.tick_callback(a_pulse(41, t=41.5))
+    one_tick(node)
+    one_tick(node)                        # the timer again, the clock has not moved
+    node.tick_callback(a_pulse(42))
+    one_tick(node)
+
+    sent = observations(node)
+    assert [(o["seq"], o["clock"]) for o in sent] == [(41, "external"), (42, "external")]
+    assert sent[0]["t"] == 41.5
+    assert len(published(node, LEGACY_EVALUATIONS)) == 3, "the legacy wire changed rate"
+
+
+def test_the_timer_still_closes_the_window_not_the_pulse():
+    node = armed()
+    node.adapter.state.update("odom", {"pose": {"pose": {"position": {"x": 3.0, "y": 0, "z": 0.7},
+                                       "orientation": {"x": 0, "y": 0, "z": 0, "w": 1}}},
+                                       "twist": {"twist": {"linear": {"x": 0, "y": 0, "z": 0},
+                                                           "angular": {"x": 0, "y": 0, "z": 0}}}})
+    node.tick_callback(a_pulse(5))
+    assert node.adapter.state.updates_since_tick == 1, "a pulse closed the window"
+    node.evaluate_and_publish()
+    assert node.adapter.state.updates_since_tick == 0
+
+
+def test_a_malformed_pulse_is_refused_rather_than_adopted():
+    node = armed()
+    node.tick_callback(a_pulse(3))
+    node.tick_callback(String(data='{"schema_version": 1, "seq": 99}'))
+    node.tick_callback(String(data="not json at all"))
+    one_tick(node)
+    assert observations(node)[0]["seq"] == 3
+
+
+def test_every_declared_source_reports_its_health_on_the_observation():
+    """All six real_g1 sources, not the three `tracked` ones: `goal` is untracked and
+    `dist_to_goal` comes from it."""
+    node = armed()
+    one_tick(node)
+    health = observations(node)[0]["data_health"]
+    assert set(health) == {s.id for s in node.adapter.spec.sources}
+    assert "goal" in health and not next(
+        s for s in node.adapter.spec.sources if s.id == "goal").tracked
+    for source_id, entry in health.items():
+        assert set(entry) == set(api._DATA_HEALTH_FIELDS), source_id
+
+
+def test_an_unevaluable_ap_is_unknown_on_the_envelope_and_false_on_the_legacy_wire():
+    """On a safety AP False is not neutral -- it reads as "the way is clear" -- so the
+    envelope names it in `unknown_aps`. The legacy dict keeps its False default on
+    purpose; changing that is P10's."""
+    node = armed(aps=("upright", "collision_risk"), descs={
+        "upright": "True when upright_flag > 0.5.",
+        "collision_risk": "whatever the operator thinks looks dangerous"})
+    node._query_llm = lambda prompt: {}             # no model reachable
+    one_tick(node)
+
+    envelope = observations(node)[0]
+    assert envelope["unknown_aps"] == ["collision_risk"]
+    assert "collision_risk" not in envelope["ap_values"]
+    assert json.loads(published(node, LEGACY_EVALUATIONS)[0])["collision_risk"] is False
+
+
+def test_an_idle_evaluator_publishes_no_observation():
+    node = a_node()
+    node.query_queue = _Capture()
+    node.tick_callback(a_pulse(1))
+    node.evaluate_and_publish()
+    assert node.query_queue.items == [] and observations(node) == []
+
+
+# =============================================================================
+# data_health in the adapter
+# =============================================================================
+
+def test_samples_are_counted_per_source_and_reset_by_the_tick():
+    t = [10.0]
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0],
+                                 bindings=host_bindings())
+    status = next(s for s in adapter.spec.sources if s.id == "status")
+    for _ in range(3):
+        adapter._on_message(status, String(data='{"x": 1}'))
+    adapter.tick()
+    h = adapter.data_health()
+    assert (h["status"]["samples_this_tick"], h["status"]["refreshed"]) == (3, True)
+    assert h["status"]["rate_hz"] == 3 * adapter.spec.tick_hz
+    assert (h["odom"]["samples_this_tick"], h["odom"]["refreshed"]) == (0, False)
+    adapter.tick()
+    assert adapter.data_health()["status"]["samples_this_tick"] == 0
+
+
+def test_refreshed_is_the_sources_freshness_not_this_ticks_arrivals():
+    """The monitor grades failure modes over a `refreshed: false` source below HALT, so
+    one empty tick window must not flip it: only `max_age_s` without a decoded message
+    does. An untracked (event-driven) source is refreshed once it has been heard."""
+    t = [10.0]
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0],
+                                 bindings=host_bindings())
+    src = {s.id: s for s in adapter.spec.sources}
+    adapter._on_message(src["status"], String(data='{"x": 1}'))
+    adapter._on_message(src["goal"], {"pose": {}})
+    adapter.tick()
+    adapter.tick()                                  # an empty window
+    t[0] += src["status"].max_age_s / 2
+    h = adapter.data_health()
+    assert (h["status"]["samples_this_tick"], h["status"]["refreshed"]) == (0, True)
+    t[0] += src["status"].max_age_s
+    assert adapter.data_health()["status"]["refreshed"] is False
+    assert adapter.data_health()["goal"]["refreshed"] is True, "event-driven silence is not staleness"
+    adapter._on_message(src["status"], String(data="{not json"))
+    assert adapter.data_health()["status"]["refreshed"] is False, "garbage refreshed it"
+
+
+def test_malformed_json_counts_as_dropped_and_still_refreshes_the_age():
+    """A publisher sending garbage is live-and-useless, which must not read like silent."""
+    t = [10.0]
+    adapter = DeclarativeAdapter(descriptor="real_g1", clock=lambda: t[0],
+                                 bindings=host_bindings())
+    status = next(s for s in adapter.spec.sources if s.id == "status")
+    t[0] = 15.0
+    assert adapter.data_health()["status"]["age_s"] == 5.0
+    adapter._on_message(status, String(data="{not json"))
+    t[0] = 16.0
+    h = adapter.data_health()["status"]
+    assert (h["dropped"], h["age_s"]) == (1, 1.0)

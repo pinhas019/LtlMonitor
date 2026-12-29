@@ -85,11 +85,12 @@ status stream, and the new schema is what will take them up.
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import threading
 import warnings
-from collections import ChainMap
+from collections import ChainMap, Counter
 from pathlib import Path
 
 import skill_monitor
@@ -262,7 +263,69 @@ def _fn_eq(to=None):
     return lambda v: v == to
 
 
+def _fn_index(i=0):
+    """One element of a JSON array field -- field paths stop at dicts."""
+    return lambda xs: None if xs is None or len(xs) <= i else xs[i]
+
+
+def _fn_count_above(above=0.0):
+    """How many entries of an array exceed `above` (e.g. contact groups in touch)."""
+    return lambda xs: None if xs is None else sum(1 for x in xs if x > above)
+
+
+def _fn_pose7_tilt():
+    """Tilt from vertical, in radians, of a pose array [x, y, z, qw, qx, qy, qz]:
+    the angle between the body z axis and world z, so yaw alone reads 0."""
+    def f(p):
+        if p is None or len(p) < 7:
+            return None
+        _qw, qx, qy = p[3], p[4], p[5]
+        return math.acos(max(-1.0, min(1.0, 1.0 - 2.0 * (qx * qx + qy * qy))))
+    return f
+
+
+class _First:
+    """The first value(s) an extractor saw, with the snapshot/restore/reset contract
+    Step._stateful expects. Cleared by AdapterSpec.reset(), i.e. once per episode."""
+
+    def __init__(self):
+        self.v = None
+
+    def snapshot(self):
+        return self.v
+
+    def restore(self, snapshot):
+        self.v = snapshot
+
+    def reset(self):
+        self.v = None
+
+
+def _fn_delta_from_first(axes=(0,)):
+    """Change since the first sample of an array field, over the entries in `axes`:
+    one axis -> v[a] - v0[a]; two -> planar distance. For quantities only meaningful
+    relative to where the episode started (an object's lift, how far it was pushed),
+    without knowing the scene."""
+    first = _First()
+    axes = tuple(axes)
+
+    def f(xs):
+        if xs is None or len(xs) <= max(axes):
+            return None
+        v = [xs[a] for a in axes]
+        if first.v is None:
+            first.v = v
+        d = [a - b for a, b in zip(v, first.v)]
+        return d[0] if len(d) == 1 else math.hypot(*d)
+    f.state = first
+    return f
+
+
 EXTRACTORS = {
+    "index": _fn_index,
+    "count_above": _fn_count_above,
+    "pose7_tilt": _fn_pose7_tilt,
+    "delta_from_first": _fn_delta_from_first,
     "quat_to_roll_pitch": _fn_quat_to_roll_pitch,
     "quat_to_yaw": _fn_quat_to_yaw,
     "planar_distance": _fn_planar_distance,
@@ -498,10 +561,11 @@ class Step:
         return {k: self._coerce(v) for k, v in zip(self.keys, vals)}
 
     def _stateful(self):
-        """This step's mutable extractor state, or None. Only `stuck_streak` has any
-        today; an extractor grows state by exposing an object with
-        snapshot/restore/reset, and everything below keeps working."""
-        return getattr(self.fn, "streak", None)
+        """This step's mutable extractor state, or None: `stuck_streak` exposes it as
+        `.streak`, `delta_from_first` as `.state`. An extractor grows state by exposing
+        an object with snapshot/restore/reset, and everything below keeps working."""
+        state = getattr(self.fn, "streak", None)
+        return state if state is not None else getattr(self.fn, "state", None)
 
     def snapshot(self):                                   # noqa: D102 - see Step._stateful
         state = self._stateful()
@@ -534,7 +598,8 @@ class Source:
                 f"{raw.get('id', '<no id>')}: source has unknown key(s) "
                 f"{sorted(unknown)}; allowed: {sorted(SOURCE_KEYS)}")
         self.id = raw["id"]
-        self.topic = raw["topic"]
+        # None = an input SLOT the host binds (bind(), skill_monitor/interface/inputs.yaml)
+        self.topic = raw.get("topic")
         self.type = raw["type"]
         self.decode = raw.get("decode")
         self.qos = raw.get("qos", 10)
@@ -616,6 +681,16 @@ class AdapterSpec:
 
     def keys(self) -> frozenset:
         return frozenset(self.schema)
+
+    def freshness_keys(self, stale) -> dict:
+        """``<source_id>_fresh`` for every source whose key the schema declares.
+
+        The one place these keys are computed: from the source clocks (``stale`` is a
+        Freshness's stale ids), never from a field. The live evaluator and the episode
+        runner both call it, so they cannot disagree about what "fresh" means."""
+        stale = set(stale)
+        return {f"{s.id}_fresh": s.id not in stale for s in self.sources
+                if f"{s.id}_fresh" in self.schema}
 
     def docs(self) -> dict:
         """key -> prose. What the spec generator writes rules over, and what
@@ -935,7 +1010,14 @@ class SensorState:
         self._window: dict[str, list] = {}
         self._refreshed: frozenset = frozenset()
         self._refreshed_sources: frozenset = frozenset()
-        self._window_sources: set = set()
+        #: source id -> messages folded into the OPEN window. A Counter and not a set
+        #: because `data_health.samples_this_tick` has to say HOW MANY arrived, not
+        #: just that something did: one sample and forty in a tick are the difference
+        #: between a topic limping and a topic keeping up. Counted here rather than in
+        #: the adapter so the tick that clears the window clears its count too.
+        self._window_sources: Counter = Counter()
+        #: source id -> count, for the tick just CLOSED. The read side of the above.
+        self._samples_this_tick: dict = {}
         #: Closed ticks. -1 until the first tick, so `ticks` is the index of the tick
         #: `sensor_eval()` is currently describing.
         self.ticks = -1
@@ -982,7 +1064,7 @@ class SensorState:
             # source as silent, which under three-valued APs promotes every AP over
             # it to UNKNOWN and freezes the automaton. `refreshed_keys()` is what
             # says no key got a sample.
-            self._window_sources.add(source_id)
+            self._window_sources[source_id] += 1
             self._updates_since_tick += 1
             if self._updates_since_tick > self._untick_budget and not self._warned_unticked:
                 self._warned_unticked = True      # once per un-ticked stretch, not per message
@@ -1062,6 +1144,7 @@ class SensorState:
             self.values = candidate
             self._refreshed = frozenset(folded)
             self._refreshed_sources = frozenset(self._window_sources)
+            self._samples_this_tick = dict(self._window_sources)
             self.ticks += 1
             self._window.clear()
             self._window_sources.clear()
@@ -1085,6 +1168,7 @@ class SensorState:
             self._window_sources.clear()
             self._refreshed = frozenset()
             self._refreshed_sources = frozenset()
+            self._samples_this_tick = {}
             self.ticks = -1
             self._updates_since_tick = 0
             self._warned_unticked = False
@@ -1139,6 +1223,14 @@ class SensorState:
         """Source ids that delivered at least one message in the tick just closed."""
         return self._refreshed_sources
 
+    def samples_this_tick(self) -> dict:
+        """Source id -> messages folded into the tick just closed. Absent means zero.
+
+        `refreshed_sources()` is this thresholded at one; `data_health` reports both.
+        """
+        with self._lock:
+            return dict(self._samples_this_tick)
+
     def pending_samples(self) -> int:
         """Samples sitting in the OPEN window. Zero right after any tick -- an idle
         period must not accumulate."""
@@ -1162,8 +1254,50 @@ class SensorState:
 
 # ------------------------------------------------------------------- loading
 
-def load(name_or_path) -> AdapterSpec:
-    """Load a descriptor by adapter name ('real_g1'), file name, or path."""
+#: The QoS a binding may name: a history depth, or one of these profiles.
+QOS_NAMES = ("sensor_data", "action_status")
+
+
+def bind(raw: dict, bindings: dict) -> dict:
+    """A copy of descriptor `raw` with the host's inputs bound: {slot: {topic[, qos]}}.
+
+    The slots are the descriptor's source ids (skill_monitor/interface/inputs.yaml). The
+    host names its topics; this repo names none of a robot's. Strict, because a typo
+    here subscribes to nothing and the monitor reports defaults forever: an unknown
+    slot, a binding that is not {topic: "/..."[, qos]}, or an unknown qos raises.
+    A required slot left unbound is not caught here (the schema of an unbound
+    descriptor is still readable) -- see unbound_required()."""
+    if not isinstance(bindings, dict):
+        raise ValueError(f"inputs must be a mapping slot -> {{topic, qos}}, got {type(bindings).__name__}")
+    raw = copy.deepcopy(raw)
+    by_id = {src["id"]: src for src in raw.get("sources") or []}
+    unknown = sorted(set(bindings) - set(by_id))
+    if unknown:
+        raise ValueError(f"adapter {raw.get('name')!r}: unknown input slot(s) {unknown}; "
+                         f"its slots: {sorted(by_id)}")
+    for sid, b in bindings.items():
+        if (not isinstance(b, dict) or set(b) - {"topic", "qos"}
+                or not isinstance(b.get("topic"), str) or not b["topic"].startswith("/")):
+            raise ValueError(f"input {sid!r}: a binding is {{topic: /name[, qos: <depth> | "
+                             f"{' | '.join(QOS_NAMES)}]}}, got {b!r}")
+        qos = b.get("qos")
+        if qos is not None and not ((isinstance(qos, int) and not isinstance(qos, bool) and qos > 0)
+                                    or qos in QOS_NAMES):
+            raise ValueError(f"input {sid!r}: qos {qos!r} is not a depth > 0 or one of {QOS_NAMES}")
+        by_id[sid]["topic"] = b["topic"]
+        if qos is not None:
+            by_id[sid]["qos"] = qos
+    return raw
+
+
+def unbound_required(spec: "AdapterSpec") -> list:
+    """The required sources with no topic: the inputs a host still has to bind."""
+    return sorted(src.id for src in spec.sources if src.required and src.topic is None)
+
+
+def load(name_or_path, bindings: dict | None = None) -> AdapterSpec:
+    """Load a descriptor by adapter name ('real_g1'), file name, or path; with
+    `bindings`, its input slots bound to the host's topics (bind())."""
     adapters = skill_monitor.adapters_dir()
     path = Path(name_or_path)
     if not path.suffix:
@@ -1174,6 +1308,8 @@ def load(name_or_path) -> AdapterSpec:
         raise FileNotFoundError(
             f"no adapter descriptor {path.name!r} (have: {available()})")
     raw = json.loads(path.read_text(encoding="utf-8"))
+    if bindings is not None:
+        raw = bind(raw, bindings)
     return from_dict(raw, base_dir=path.parent)
 
 

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The sim's Fast DDS participants (FASTRTPS_DEFAULT_PROFILES_FILE, docker-compose.yml).
+     Fast DDS's default shared-memory segment is 512 KB: a 640x480 RGB frame (921 KB) does
+     not fit, falls back to UDP, and with the host's 208 KB socket buffers a busy
+     best-effort reader (the pc's Depth Anything node) got 5 frames in 2 min
+     (2026-12-13). 8 MB holds several frames; UDP stays on loopback only
+     (= ROS_LOCALHOST_ONLY), for readers outside the shared IPC namespace. -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>shm_big</transport_id>
+      <type>SHM</type>
+      <segment_size>8388608</segment_size>
+    </transport_descriptor>
+    <transport_descriptor>
+      <transport_id>udp_lo</transport_id>
+      <type>UDPv4</type>
+      <interfaceWhiteList><address>127.0.0.1</address></interfaceWhiteList>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="g1_sim" is_default_profile="true">
+    <rtps>
+      <useBuiltinTransports>false</useBuiltinTransports>
+      <userTransports>
+        <transport_id>shm_big</transport_id>
+        <transport_id>udp_lo</transport_id>
+      </userTransports>
+    </rtps>
+  </participant>
+</profiles>

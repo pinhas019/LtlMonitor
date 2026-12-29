@@ -30,7 +30,7 @@ ros_stub.install()
 
 import skill_monitor                                            # noqa: E402
 from skill_monitor.backend import monitor_node                  # noqa: E402
-from skill_monitor.core import api, automata, manifest          # noqa: E402
+from skill_monitor.core import api, automata, manifest, spec_gate  # noqa: E402
 from skill_monitor.core.automata import (                       # noqa: E402
     FailureModeInfo,
     MonitorStatus,
@@ -628,6 +628,19 @@ def test_a_phase_invariant_breach_reaches_the_intervention_token():
     assert node.halted is True
 
 
+def test_success_on_the_tick_that_leaves_the_last_phase_is_reported():
+    spec = a_spec(terminal_success={"condition": "upright"}, execution_phases=[{
+        "phase": "Run", "enter_condition": "path_active", "progress_condition": "True",
+        "exit_condition": "upright",
+    }])
+    node = a_node(spec, monitors=[FakeMonitor("nav", "F(path_active)")])
+    for seq in (1, 2, 3, 4):
+        tick(node, seq)
+        observe(node, seq, aps={"path_active": True, "upright": seq == 4})
+    v = verdicts(node)[-1]
+    assert (v["phase"], v["terminal"]) == ("Done", "SUCCESS")
+
+
 def test_a_phase_timeout_reaches_the_token_too():
     """TIMEOUT and precondition faults have no named-mode cover in any spec."""
     spec = a_spec(execution_phases=[{
@@ -717,7 +730,14 @@ def test_a_mistyped_fault_category_does_not_abort_the_mission():
     assert api.validate_verdict(v) == []
 
 
-def test_a_pushed_spec_with_a_fault_category_this_build_cannot_grade_is_rejected():
+@pytest.fixture
+def engine(monkeypatch):
+    """The automaton engine (Spot) is not in the test image: a push needs a stand-in."""
+    monkeypatch.setattr(monitor_node, "MultiMonitor", lambda *_a, **_k: FakeMulti([]))
+    monkeypatch.setattr(monitor_node, "_print_formula_table", lambda *_a: None)
+
+
+def test_a_pushed_spec_with_a_fault_category_this_build_cannot_grade_is_rejected(engine):
     """The rung is deliberately mild, so the loudness has to live at load time -- where
     the author can still see the name they mistyped."""
     node = a_node()
@@ -739,6 +759,44 @@ def test_a_pushed_spec_with_a_fault_category_this_build_cannot_grade_is_rejected
     }])
     node.load_spec_callback(ros_stub.Message(json.dumps(good)))
     assert json.loads(node.publishers[api.SPEC_STATUS].sent[-1])["ok"] is True
+
+
+def test_a_spec_in_the_documented_envelope_starts_a_new_run_with_nothing_left_of_the_last(engine):
+    node = a_node()
+    node.paused, node.halted, node._terminal, node._has_data = True, True, "FAILURE", True
+    payload = api.build_load_spec(spec=a_spec(skill_name="Next"), source="generated:m")
+    node.load_spec_callback(ros_stub.Message(json.dumps(payload)))
+    assert json.loads(node.publishers[api.SPEC_STATUS].sent[-1])["ok"] is True
+    assert node.spec.skill_name == "Next"
+    assert (node.paused, node.halted, node._terminal, node._has_data) == (False, False, None, False)
+    assert json.loads(node.publishers[api.MONITOR_STATUS].sent[-1])["state"] == "running"
+
+
+def test_a_pushed_spec_may_only_compare_names_and_constants(engine):
+    node = a_node()
+    node.load_spec_callback(ros_stub.Message(json.dumps(a_spec(
+        skill_name="Next", terminal_success={"condition": "().__class__.__mro__"}))))
+    status = json.loads(node.publishers[api.SPEC_STATUS].sent[-1])
+    assert status["ok"] is False and "Attribute" in status["problems"][0]
+    assert node.spec.skill_name == "TestSkill"
+
+
+@pytest.mark.parametrize("path", sorted(skill_monitor.PACKAGED_SPECS_DIR.rglob("formulas*.json")), ids=lambda p: p.name)
+def test_every_shipped_spec_may_still_be_pushed(path):
+    assert spec_gate.unsafe_expressions(json.loads(path.read_text(encoding="utf-8"))) == []
+
+
+def test_a_spec_whose_automaton_cannot_be_built_is_refused_and_changes_nothing(monkeypatch):
+    node = a_node()
+    before = node.spec, node.multi
+
+    def broken(*_a, **_k):
+        raise ValueError("syntax error")
+    monkeypatch.setattr(monitor_node, "MultiMonitor", broken)
+    node.load_spec_callback(ros_stub.Message(json.dumps(api.build_load_spec(spec=a_spec(skill_name="Next")))))
+    status = json.loads(node.publishers[api.SPEC_STATUS].sent[-1])
+    assert status["ok"] is False and "syntax error" in status["problems"][0]
+    assert (node.spec, node.multi) == before
 
 
 # =============================================================================

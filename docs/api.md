@@ -59,6 +59,15 @@ sequenceDiagram
   P->>P: enforce both legs if enabled
 ```
 
+## The contract as YAML
+
+`skill_monitor/interface/outputs.yaml` lists the topics below with their direction, QoS
+and payload pointer, and `skill_monitor/interface/inputs.yaml` lists the input slots a
+host binds. Both are generated from this module and the descriptors, and are stamped
+with the repo's `VERSION`. In `/monitor/adapter`, a source's `topic` is `null` when that
+input slot is unbound: an optional slot the host left out, or any slot of a descriptor
+read only for its schema.
+
 ## Topic names
 
 Declared once as constants in `core/api.py`. Nothing else in the repo may contain a
@@ -77,6 +86,8 @@ importing the constant, not a sweep that a branch can forget.
 | `SPEC_STATUS` | `/monitor/spec_status` *(latched)* |
 | `RAW_ECHO_REQUEST` | `/monitor/raw_echo_request` |
 | `RAW_ECHO` | `/monitor/raw_echo` |
+| `MONITOR_STATUS` | `/monitor/status` *(latched)* |
+| `SKILLS` | `/monitor/skills` *(latched)* |
 
 Latched means `TRANSIENT_LOCAL`, depth 1, reliable: a client that connects mid-mission
 receives the last value immediately instead of waiting for a change that may never come.
@@ -138,13 +149,13 @@ where nothing arrived.
 
 | field | notes |
 |---|---|
-| `clock` | `external` when driven by `/monitor/tick`, `internal` when free-running — a recorded run must never be ambiguous about which drove it |
+| `clock` | `external` when `seq`/`t` are the clock's `/monitor/tick`, `internal` when the evaluator numbered it itself because no clock was heard — a recorded run must never be ambiguous about which. The evaluator's own timer evaluates either way; see [P3](packages/P3-evaluator.md#status-2026-12-23) |
 | `tick_membership` | `arrival` today; `stamp` once the robot stamps its messages |
 | `sensors` | the folded observation — every key the adapter's schema declares, always present |
 | `ap_values` | booleans only. **UNKNOWN never appears here** — see [clocking.md](clocking.md#three-valued-aps) |
 | `unknown_aps` | names of APs that could not be evaluated this tick |
 | `confidence` | fraction of `required` sources fresh, 0.0–1.0 |
-| `data_health` | per source. `refreshed` false with `samples_this_tick` 0 is the alert condition |
+| `data_health` | every declared source. `refreshed` is the source's freshness, not "a sample landed this tick": tracked sources need a decoded message within their `max_age_s`; untracked (event-driven) ones need only have been heard once. The monitor treats `refreshed: false` as stale and grades failure modes over it below HALT, which is why one tick's gap must not flip it. `samples_this_tick` 0 is the per-tick signal |
 
 `dropped` is non-zero when a bounded queue shed load. It is published rather than logged
 because a silent drop is indistinguishable from a sensor that stopped.
@@ -362,7 +373,7 @@ how the frontend renders a sensor table for a robot it has never heard of.
   "doc": "The real TRAV-metric-map G1 …",
   "tick_hz": 1.0,
   "warnings": [],
-  "schema": {"min_range": {"doc": "float, metres…", "default": 10.0}},
+  "schema": {"min_range": {"doc": "float, metres…", "default": 10.0, "normal": [1.0]}},
   "sources": [{"id": "points", "topic": "/depth_anything/points",
                "type": "sensor_msgs/msg/PointCloud2",
                "expected_hz": 15.0, "max_age_s": 0.5,
@@ -377,6 +388,10 @@ integer tick threshold it resolved to, so the number exists in exactly one place
 read off the wire.
 
 ---
+
+`normal` (optional) lists other values a healthy robot shows; generated specs are checked
+against them. With a `skills` section the schema also holds the skills' own fields, and the
+manifest is published again whenever a new one appears.
 
 ## `/monitor/manifest` *(latched)* — monitor → everyone
 
@@ -394,11 +409,22 @@ engine was given, including fields this engine version does not itself understan
 
 ## `/monitor/load_spec` → `/monitor/spec_status` *(latched)*
 
-A whole spec in; then `{"ok": false, "problems": ["…"], "skill_name": "…"}`. Validated
+`{"spec": {…}, "source": "generated:<model>"}` in (a bare spec is accepted too); then `{"ok": false, "problems": ["…"], "skill_name": "…"}`. Validated
 against the schema last seen on `/monitor/adapter`. With no adapter on the graph only the
 structural half can be checked — an unknown sensor field and an unseen one are
 indistinguishable then, and refusing every spec until an adapter appears would break
-offline replay.
+offline replay. Rules and conditions may only compare names and constants. An accepted spec
+starts a new run and ends a pause; `ok` is true only once its automata are built.
+
+## `/monitor/skills` *(latched)* — skills node → everyone
+
+Only with a `skills` section in the host config ([skills.md](skills.md)).
+
+- `skills`: one row per skill the host announces: `name`, `state` (`generating` ｜ `ready` ｜
+  `failed`), `monitorable` (it has a spec to load now), `origin` (`file:…` or
+  `generated:<model>`), `problems`.
+- `run`: null before the first run, else `skill`, `seq`, `running`, `success`, `cause` and
+  `monitored`. **`monitored: false` = the skill executes and nothing judges it.**
 
 ## `/monitor/raw_echo_request` / `/monitor/raw_echo`
 

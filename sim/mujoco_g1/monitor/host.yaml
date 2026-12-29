@@ -1,0 +1,12 @@
+# Skill monitor 1.0.0 host config for the MuJoCo G1 (skill_monitor/host_config.py).
+# The robot's own bindings: the same as the pc's config pc/skill_monitor.yaml (config 1.0.50),
+# so the sim exercises the integration Thor runs. Only the publishers differ (../README.md).
+interface: 1
+adapter: real_g1
+spec: formulas_g1.json
+tick_hz: 1.0
+inputs:
+  odom:   {topic: /t265/odom/sample}                        # ros/t265_odom.py, drift on the truth (real: sportmode odom bridge)
+  points: {topic: /depth_anything/points, qos: sensor_data} # the pc's Depth Anything on the sim head camera (depth service); best effort
+  status: {topic: /path_manager/status}                     # STAND-IN from harness.py; real path_manager under docker-compose.nav.yml
+  goal:   {topic: /next_waypoint}                           # optional: path_manager's waypoint (nav overlay only)

@@ -1007,7 +1007,8 @@ silently never detected a collision. That is the kind of bug this codebase write
 comments about.
 
 An AP with no `"True when"` rule falls through to `llm_aps` and is sent to the model
-with the whole sensor dict. Merge order is `{**rule_evals, **llm_evals}` followed by
+with the whole sensor dict. One whose rule *raises* (a null field) is reported in
+`unknown_aps` and is not sent: the spec asked for the rule, not for a model's opinion. Merge order is `{**rule_evals, **llm_evals}` followed by
 `setdefault(ap, False)` for every required AP, so the published dict is **total over
 `required_aps`** — a missing AP never reaches the automaton, where it would be
 defaulted to `False` anyway but without anyone recording that it happened.
@@ -1229,7 +1230,9 @@ Note `terminal_observation`'s two grace conditions (`:1115`, `:1117`): it return
 `None` while `step_idx < 2`, and while `has_phases and phase_idx < 0`. Both guard the
 same class of bug — a terminal condition like `mission_finished` that happens to be
 true from the schema *default* on the very first tick, before any real sensor data has
-arrived, would otherwise declare the episode over before it began.
+arrived, would otherwise declare the episode over before it began. The one exception is the
+tick that leaves the last phase (`phase_machine.DONE`): the index is reset by then, and that
+tick is often the very one on which the skill succeeds.
 
 ---
 

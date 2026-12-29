@@ -1,0 +1,18 @@
+# The sim's differences from the host-tuned pc config (config/pc/path_manager.yaml +
+# cfdwa_tuning.yaml, read from the awesome-humanoid checkout). Omitted = host value.
+path_manager:
+  traversability_source: "raw"            # Depth Anything's cloud (depth service), no gridmap chain
+  raw_points_topic: "/depth_anything/points"
+  # grid_max_age_s: the host's 2.0 (GPU depth runs 7-8 Hz; only CPU-only runs need ~6)
+  # odom: the host's /t265/odom/sample, published by the sim's t265_odom.py (with drift)
+  # As the real G1 runs (user 2026-12-13): fixed head D435i, no head servo, always A*.
+  # The host file still says cf_dwa_move / path_seek, which the robot does not use.
+  planner: "astar"
+  preferred_planner: "astar"
+  active_planners: ["astar"]
+  recovery_mode: "legacy"
+  # No control_layer arbiter here: straight to movement_layer.
+  cmd_vel_topic: "/cmd_vel"
+  # speeds: the host's; the policy saturates at its trained range as the firmware does
+  default_mode_on_start: 1                # AUTOMATIC
+  map_file: "/nonexistent"                # waypoints come from /path_manager/set_waypoints

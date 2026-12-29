@@ -28,7 +28,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 import skill_monitor.core.spec_contract as spec_contract
-from skill_monitor.core import adapter_spec, api
+from skill_monitor.core import adapter_spec, api, llm_prompt
 from std_msgs.msg import String
 
 from skill_monitor.backend.adapters.base import SensorAdapter
@@ -36,6 +36,11 @@ from skill_monitor.backend.adapters.base import SensorAdapter
 #: The pre-migration adapter topic. P5 and P7 still read it, so it stays until
 #: they move; `api.ADAPTER` is the contract topic and carries the same document.
 _LEGACY_ADAPTER = "/ltl/adapter"
+
+#: The pre-migration observation topic: a flat dict of AP booleans with no tick index.
+#: `api.OBSERVATION` carries every tick too; this stays until the monitor stops
+#: reading it. Named so the publisher and the tests cannot drift apart.
+_LEGACY_EVALUATIONS = "/ltl/evaluations"
 
 ADAPTERS: dict[str, str] = {
     # name -> "module:ClassName", imported lazily in _load_adapter so choosing one
@@ -95,7 +100,26 @@ class GenericClientNode(Node):
         # LTL subscriptions/publisher -- identical regardless of adapter.
         self.create_subscription(String, "/ltl/required_aps", self.aps_callback, 10)
         self.create_subscription(String, "/ltl/state_description", self.desc_callback, 10)
-        self.eval_pub = self.create_publisher(String, "/ltl/evaluations", 10)
+        self.eval_pub = self.create_publisher(String, _LEGACY_EVALUATIONS, 10)
+
+        # The contract observation, beside the legacy dict: same tick, with `seq` and
+        # `data_health`. The monitor steps on this one once it arrives.
+        #
+        # This node's own timer drives evaluation (below); the clock's pulse only NUMBERS
+        # it. The monitor admits an observation by seq against the clock's seq, so a
+        # private counter would be refused whenever a clock runs (every deploy/ compose
+        # file has one). With no clock on the graph (a dev host, `--mock`) the observation
+        # carries this process's own count and says `clock: "internal"`.
+        self.obs_pub = self.create_publisher(String, api.OBSERVATION, 10)
+        self.create_subscription(String, api.TICK, self.tick_callback, 10)
+        #: The clock's latest (seq, t), None until a valid pulse arrives.
+        self._clock_tick: tuple[int, float] | None = None
+        #: Observations numbered by this process while no clock has been heard.
+        self._own_seq = 0
+        #: Last seq published on api.OBSERVATION. The timer can run faster than the
+        #: clock; one observation per clock tick, or the monitor logs every extra one
+        #: as a redelivery.
+        self._last_obs_seq: int | None = None
 
         # What this robot can observe, announced once and latched. The monitor uses it
         # to reject a spec written over fields this embodiment does not have; the GUI
@@ -121,12 +145,11 @@ class GenericClientNode(Node):
         # `tick_hz` is defaulted rather than required: a hand-written adapter's
         # `base.manifest()` has no topic map and no rate to report. The declarative
         # descriptors all carry their own, which wins.
-        described = {"tick_hz": 1.0, **self.adapter.manifest()}
-        manifest = json.dumps(api.build_adapter(**described))
         self.adapter_pub = self.create_publisher(String, api.ADAPTER, latched)
-        self.adapter_pub.publish(String(data=manifest))
         self.legacy_adapter_pub = self.create_publisher(String, _LEGACY_ADAPTER, latched)
-        self.legacy_adapter_pub.publish(String(data=manifest))
+        described = self.announce_adapter()
+        # An adapter whose schema can grow (skill_aware.py) says when it did.
+        self.adapter.on_schema = self.announce_adapter
 
         # Raw echo: opt-in, one source at a time, off until a console asks. The request
         # topic is the only thing that can turn it on, and `{"source_id": null}` is the
@@ -134,21 +157,32 @@ class GenericClientNode(Node):
         self.raw_echo_pub = self.create_publisher(String, api.RAW_ECHO, 10)
         self.create_subscription(
             String, api.RAW_ECHO_REQUEST, self.raw_echo_request_callback, 10)
-        #: Echoes published since this process started. NOT the clock's `seq`: this node
-        #: does not consume api.TICK yet (P3's tick migration is what gives it one), so
-        #: the envelope carries the only sequence it honestly has. `step` is null for
+        #: Echoes published since this process started. NOT the clock's `seq`: an echo
+        #: is not a tick's observation, and the clock is heard only to number those
+        #: (see `tick_callback`), so the envelope carries its own count. `step` is null for
         #: the same reason -- the evaluator tracks no episode.
         self._raw_echo_seq = 0
 
         # Everything environment-specific lives behind this one call.
         self.adapter.register_subscriptions(self)
 
-        self.timer = self.create_timer(1.0, self.evaluate_and_publish)
+        # At the descriptor's own rate: one evaluation per adapter tick, so the monitor
+        # steps at the rate the spec's timing bounds were written for. Hand-written
+        # adapters announce no rate and keep the old 1 Hz.
+        self.tick_hz = float(described["tick_hz"])
+        self.timer = self.create_timer(1.0 / self.tick_hz, self.evaluate_and_publish)
 
         self.get_logger().info(
             f"Generic client started (adapter={type(adapter).__name__}, "
             f"model={self.model} @ {self.api_url})"
         )
+
+    def announce_adapter(self) -> dict:
+        described = {"tick_hz": 1.0, **self.adapter.manifest()}
+        manifest = json.dumps(api.build_adapter(**described))
+        self.adapter_pub.publish(String(data=manifest))
+        self.legacy_adapter_pub.publish(String(data=manifest))
+        return described
 
     def _drain_queue(self) -> None:
         drained = 0
@@ -306,7 +340,34 @@ class GenericClientNode(Node):
                     pass
             return {}
 
+    def tick_callback(self, msg: String) -> None:
+        """Remember the clock's index. Labels the next observation; drives nothing."""
+        try:
+            payload = json.loads(msg.data)
+        except ValueError:
+            self.get_logger().error("tick is not JSON; ignoring")
+            return
+        if problems := api.validate_tick(payload):
+            self.get_logger().error(f"invalid tick, ignoring: {'; '.join(problems)}")
+            return
+        if self._clock_tick is None:
+            self.get_logger().info(f"{api.TICK} is live; observations carry its seq.")
+        self._clock_tick = (payload["seq"], payload["t"])
+
+    def _observation_index(self) -> tuple[int, float, str]:
+        """(seq, t, clock) for the observation being snapshotted now."""
+        if self._clock_tick is not None:
+            return (*self._clock_tick, "external")
+        self._own_seq += 1
+        return self._own_seq, time.time(), "internal"
+
     def evaluate_and_publish(self):
+        # First, and unconditionally: the adapter's window closes every tick whether or
+        # not anything is armed, or it grows without bound and the values never commit.
+        tick = getattr(self.adapter, "tick", None)
+        if callable(tick):
+            tick()
+
         # Before the idle check: the echo is an operator looking at a sensor, which is
         # not conditional on a spec being armed.
         #
@@ -331,7 +392,11 @@ class GenericClientNode(Node):
             # rather than at observation time.
             "confidence": self.adapter.confidence(),
             "stale": list(self.adapter.stale_sources()),
+            # Same reason: the tick this describes and the health of the sources behind
+            # it belong to the moment it was taken, not to when the worker answers.
+            "data_health": self.adapter.data_health(),
         }
+        snapshot["seq"], snapshot["t"], snapshot["clock"] = self._observation_index()
         self.query_queue.put(snapshot)
         phase = self.state_desc.get("phase") or "—"
         self.get_logger().info(
@@ -424,40 +489,28 @@ class GenericClientNode(Node):
             result = self._rule_eval(desc, sensor_eval)
             if result is not None:
                 rule_evals[ap] = result
-            else:
+            elif spec_contract.rule_of(desc) is None:
                 llm_aps.append(ap)
+            # A rule that cannot be decided now (a null field) stays unknown: a model asked
+            # instead would answer a question the spec did not put to it, on every tick.
 
         llm_evals: dict[str, bool] = {}
         if llm_aps:
-            terminal_section = ""
-            if terminal_success.get("description") or terminal_failure.get("description"):
-                terminal_section = (
-                    f"\nTerminal conditions:\n"
-                    f"  SUCCESS when: {terminal_success.get('description','N/A')}\n"
-                    f"  FAILURE when: {terminal_failure.get('description','N/A')}\n"
-                )
-            ap_lines = "\n".join(
-                f'  "{ap}": {ap_descriptions.get(ap,"No description.")}' for ap in llm_aps
-            )
-            sensor_lines = "\n".join(f"  {k} = {v}" for k, v in sensor_eval.items())
-            prompt = f"""You are evaluating atomic propositions for a robot skill monitor.
-
-Skill: {skill} — {state_desc.get("description","")}
-Phase: {phase}
-{terminal_section}
-Current sensor readings:
-{sensor_lines}
-
-Evaluate each proposition to true or false using the sensor values above.
-
-{ap_lines}
-
-Reply with ONLY a JSON object. No markdown, no explanation.
-"""
+            # One builder for this text, shared with the episode viewer (core/llm_prompt).
+            prompt = llm_prompt.text_prompt(
+                skill=skill, description=state_desc.get("description", ""), phase=phase,
+                sensor_eval=sensor_eval, llm_aps=llm_aps, ap_descriptions=ap_descriptions,
+                terminal_success=terminal_success, terminal_failure=terminal_failure)
             raw = self._query_llm(prompt)
             llm_evals = {ap: bool(raw.get(ap, False)) for ap in llm_aps} if raw else {}
 
-        final_evals = {**rule_evals, **llm_evals}
+        # What was actually decided, before the legacy wire's defaulting below: an AP is
+        # here only if a rule read it or a model answered it. api.OBSERVATION is built
+        # from this, so an undecided AP names itself in `unknown_aps` there instead of
+        # going out False -- on a safety AP, False reads as "the way is clear". The
+        # legacy dict keeps its False default; changing that is P10's.
+        evaluated = {**rule_evals, **llm_evals}
+        final_evals = dict(evaluated)
         for ap in required_aps:
             final_evals.setdefault(ap, False)
 
@@ -505,13 +558,51 @@ Reply with ONLY a JSON object. No markdown, no explanation.
         msg.data = json.dumps(payload)
         self.eval_pub.publish(msg)
 
+        self._publish_observation(task, sensor_eval, evaluated)
+
+    def _publish_observation(self, task, sensor_eval, evaluated) -> None:
+        """The same tick as the legacy dict, as an api.OBSERVATION envelope."""
+        seq = task.get("seq")
+        if seq is None or seq == self._last_obs_seq:
+            return
+        ap_values, unknown = {}, []
+        for ap in task["required_aps"]:
+            value = evaluated.get(ap)
+            if isinstance(value, bool):
+                ap_values[ap] = value
+            else:
+                unknown.append(ap)
+        payload = api.build_observation(
+            seq=seq,
+            t=task["t"],
+            # The monitor owns `step`; a second counter on one field would be invented.
+            step=None,
+            sensors={k: _jsonable(v) for k, v in sensor_eval.items()},
+            ap_values=ap_values,
+            unknown_aps=unknown,
+            confidence=task.get("confidence", 1.0),
+            data_health=task.get("data_health") or {},
+            clock=task.get("clock", "internal"),
+        )
+        if problems := api.validate_observation(payload):
+            # Nothing validates on receipt, so this is the only place the shape is caught.
+            self.get_logger().error(
+                f"observation failed validation, not published: {'; '.join(problems)}")
+            return
+        self._last_obs_seq = seq
+        self.obs_pub.publish(String(data=json.dumps(payload)))
+
 
 def main():
     from rclpy.utilities import remove_ros_args
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--adapter", required=True, choices=adapter_choices(),
-                         help="Which environment's sensor topics to evaluate against.")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--adapter", choices=adapter_choices(),
+                       help="Which environment's sensor topics to evaluate against.")
+    which.add_argument("--host-config", metavar="YAML",
+                       help="The host's config (skill_monitor/interface/inputs.yaml): its "
+                            "adapter, and its topics bound to the adapter's input slots.")
     parser.add_argument("--api-url", "--ollama-url", dest="api_url",
                         default="http://192.168.140.101/developer-api/v1")
     parser.add_argument("--model", default="Gemma4")
@@ -526,12 +617,23 @@ def main():
                              "against the real G1's standing pelvis height.")
     args = parser.parse_args(args=remove_ros_args(args=sys.argv)[1:])
 
+    bindings = skills = None
+    if args.host_config:
+        from skill_monitor import host_config
+        cfg = host_config.load(args.host_config)
+        args.adapter, bindings, skills = cfg["adapter"], cfg["inputs"], cfg["skills"]
     adapter = _load_adapter(
         args.adapter,
+        bindings=bindings,
         stale_after=args.stale_after,
         upright_tilt_max=args.upright_tilt_max,
         upright_height_min=args.upright_height_min,
     )
+    if skills:
+        from skill_monitor.backend.adapters.skill_aware import SkillAwareAdapter
+        from skill_monitor.core.skill_source import SKILL_SOURCES
+        adapter = SkillAwareAdapter(adapter, SKILL_SOURCES.create(skills["source"]),
+                                    stale_after=args.stale_after, hung_after_s=skills["hung_after_s"])
 
     rclpy.init(args=sys.argv)
     node = GenericClientNode(adapter, args.api_url, args.model)

@@ -733,57 +733,31 @@ def test_a_ticked_state_never_warns_however_fast_the_topic():
     assert caught == [], [str(w.message) for w in caught]
 
 
-def test_nothing_in_the_declarative_adapter_drives_the_clock(monkeypatch):
-    """Pinning the live regression itself, so merging cannot make it invisible.
+def test_the_evaluator_tick_advances_the_declarative_observation(monkeypatch):
+    """The live regression this file used to pin is fixed: the evaluator's timer calls
+    `adapter.tick()` once per descriptor tick (evaluator_node.evaluate_and_publish), and
+    that is what closes the window. Through the real message path, not around it.
 
-    `DeclarativeAdapter._on_message` calls `update()` and nothing calls `tick()`, so
-    `get_sensor_eval()` returns the schema defaults for the life of the process. P3 is
-    the package that drives the clock; when it does, THIS test fails, and that failure
-    is the notification.
-
-    It asserts on the MECHANISM, not on the values. A test that feeds messages and
-    checks the values did not move still passes once a `tick()` method and a
-    `register_clock()` exist, because a unit test spins no node and starts no timer --
-    so the notification it was supposed to deliver would never arrive.
-    """
+    ponytail: the tick comes from the evaluator's own timer at `tick_hz`, not from the
+    clock's `/monitor/tick` -- P3's clock migration still owns that."""
     from skill_monitor.backend.adapters import declarative
 
-    source = inspect.getsource(declarative)
-    assert ".tick(" not in source, (
-        "declarative.py now calls tick(): P3 has landed. Replace this test with one "
-        "that asserts the observation DOES advance")
-
+    # Source text, not an import: the node needs rclpy, which this host does not have.
+    import pathlib
+    node_src = (pathlib.Path(declarative.__file__).parent.parent / "evaluator_node.py").read_text(
+        encoding="utf-8")
+    body = node_src.split("def evaluate_and_publish(self):", 1)[1].split("\n    def ", 1)[0]
+    assert "tick()" in body
     adapter = declarative.DeclarativeAdapter("real_g1")
-    assert not hasattr(adapter, "tick"), "the adapter grew a tick() -- see above"
-    assert not hasattr(adapter, "register_clock"), (
-        "the adapter grew a clock hook -- see above")
-
-    # Registering subscriptions must not create a timer either: a timer that calls
-    # nothing is how this ends up half-wired and looking finished.
-    subscriptions, timers = [], []
-
-    class _FakeNode:
-        def create_subscription(self, *a, **kw):
-            subscriptions.append(a)
-
-        def create_timer(self, *a, **kw):
-            timers.append(a)
-
-    # The message CLASS lookup is the only part of this path that needs ROS.
     monkeypatch.setattr(declarative, "_msg_class", lambda type_str: object)
-    adapter.register_subscriptions(_FakeNode())
-    assert len(subscriptions) == len(adapter.spec.sources), "sanity: it did subscribe"
-    assert timers == [], "a timer was created, but nothing calls tick()"
-
-    # ...and the consequence, through the real message path rather than around it.
     odom = next(s for s in adapter.spec.sources if s.id == "odom")
     before = adapter.get_sensor_eval()
     for _ in range(50):
         adapter._on_message(odom, _shipped_odom(pz=0.2, vx=1.25))
-
-    assert adapter.get_sensor_eval() == before, "something else is writing the values"
-    assert adapter.state.updates_since_tick == 50, (
-        "the window is where those 50 messages went, and it is not being closed")
+    assert adapter.get_sensor_eval() == before, "nothing commits before the tick"
+    adapter.tick()
+    assert adapter.state.updates_since_tick == 0
+    assert adapter.get_sensor_eval() != before, "the tick committed the window"
 
 
 # ---------------------------------------------------- within-message chaining
@@ -1703,18 +1677,20 @@ def test_a_tick_concurrent_with_writers_does_not_tear_the_window():
 #: after. None of that raises at load, and none of it is visible in a running system
 #: except as a monitor that looks fine.
 SHIPPED_SOURCES = {
+    # Input SLOTS: no topic in this repo; the host binds them (host_config.py). An unbound
+    # slot (None) is what keeps a robot's topic names out of the monitor.
     "real_g1": {
-        "odom": ("/t265/odom/sample", "nav_msgs/msg/Odometry", None, 10, True),
-        "goal": ("/next_waypoint", "geometry_msgs/msg/PointStamped", None, 10, False),
-        "points": ("/depth_anything/points", "sensor_msgs/msg/PointCloud2",
+        "odom": (None, "nav_msgs/msg/Odometry", None, 10, True),
+        "goal": (None, "geometry_msgs/msg/PointStamped", None, 10, False),
+        "points": (None, "sensor_msgs/msg/PointCloud2",
                    "pointcloud_xyz", 10, True),
-        "status": ("/path_manager/status", "std_msgs/msg/String", "json", 10, True),
-        "vision": ("/vision/goal_similarity", "std_msgs/msg/Float32", None, 10, False),
+        "status": (None, "std_msgs/msg/String", "json", 10, True),
+        "vision": (None, "std_msgs/msg/Float32", None, 10, False),
         # Feeds no schema key at all -- declared so an operator can watch the colour
         # stream on /monitor/raw_echo. Untracked and not required on purpose: a camera
         # nobody happens to be watching must not lower the confidence that grades a
         # collision the depth cloud saw perfectly well.
-        "camera": ("/depth_anything/color_image", "sensor_msgs/msg/Image",
+        "camera": (None, "sensor_msgs/msg/Image",
                    None, 10, False),
     },
     "mujoco": {
@@ -1734,6 +1710,18 @@ SHIPPED_SOURCES = {
                  "goal_status", "action_status", False),
         "vision": ("/vision/goal_similarity", "std_msgs/msg/Float32", None, 10, False),
     },
+    # Tracked camera, unlike real_g1: the grasp spec's camera_silent reads its freshness.
+    "g1_pick_place_sim": {
+        # raw sensor topics only -- no simulator state, no stack outputs
+        "joints": ("/g1/joint_states", "sensor_msgs/msg/JointState", None, 10, True),
+        "hands": ("/g1/hands/joint_states", "sensor_msgs/msg/JointState", None, 10, True),
+        "imu": ("/g1/imu/gravity", "geometry_msgs/msg/Vector3Stamped", None, 10, True),
+        "odom": ("/g1/odom", "geometry_msgs/msg/PoseStamped", None, 10, True),
+        "contacts": ("/g1/hands/contact_forces", "std_msgs/msg/Float32MultiArray",
+                     None, 10, True),
+        "camera": ("/g1/head_camera/image_raw/compressed",
+                   "sensor_msgs/msg/CompressedImage", None, 10, True),
+    },
 }
 
 
@@ -1750,6 +1738,15 @@ def _shipped_odom(px=0.0, py=0.0, pz=1.0, vx=0.0, vy=0.0, vz=0.0,
     )
 
 
+#: The navigation descriptors -- the ones composing nav_schema.json. The pose/goal/odom
+#: pins below are claims about them; a manipulation descriptor (g1_pick_place_sim) has
+#: no odometry or goal to pin and is covered by tests/test_g1_bottle_grab.py.
+NAV_ADAPTERS = [
+    n for n in adapter_spec.available()
+    if "nav_schema.json" in json.loads(
+        (skill_monitor.adapters_dir() / f"{n}.json").read_text(encoding="utf-8"))["schema"]]
+
+
 def test_shipped_source_topics_types_and_decoders_are_pinned():
     assert set(adapter_spec.available()) == set(SHIPPED_SOURCES), (
         "a descriptor was added or removed; pin its topics here too")
@@ -1762,7 +1759,7 @@ def test_shipped_source_topics_types_and_decoders_are_pinned():
 
 def test_shipped_odom_field_paths_are_pinned():
     """All six odom keys, from one message whose every component is distinct."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("odom", _shipped_odom(px=11.0, py=22.0, pz=0.9,
                                         vx=0.5123, vy=-7.0, vz=-8.0,
@@ -1805,7 +1802,7 @@ def test_every_shipped_descriptor_exposes_the_identical_vocabulary():
     """The agnosticism claim, stated as a property. A key one descriptor has and
     another does not is a rule that silently means nothing on the other robot -- and
     `--adapter` is advertised as a swap that needs no other change."""
-    vocabularies = {n: adapter_spec.load(n).keys() for n in adapter_spec.available()}
+    vocabularies = {n: adapter_spec.load(n).keys() for n in NAV_ADAPTERS}
     assert len(set(vocabularies.values())) == 1, {
         n: sorted(k ^ set.intersection(*[set(v) for v in vocabularies.values()]))
         for n, k in vocabularies.items()
@@ -1819,7 +1816,7 @@ def test_pose_fragment_is_composed_by_every_shipped_descriptor():
     """Composed, not copied. If someone inlines the pose keys into nav_schema.json the
     vocabulary is unchanged and every other test here still passes -- but the fragment
     a manipulation skill would compose has quietly stopped existing."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         declared = adapter_spec.load(name).raw["schema"]
         assert isinstance(declared, list), f"{name}: schema is not composed"
         assert declared == ["pose_schema.json", "nav_schema.json"], name
@@ -1842,7 +1839,7 @@ def test_shipped_pose_field_paths_are_pinned():
     """pos_x/pos_y/pos_z off `pose.pose.position`, from a message whose components are
     all distinct -- a descriptor reading `.y` into `pos_x` loads and validates cleanly
     and puts the robot somewhere it has never been."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("odom", _shipped_odom(px=11.0, py=22.0, pz=0.9))
         st.tick()
@@ -1859,7 +1856,7 @@ def test_shipped_yaw_is_the_heading_about_the_odometry_z_axis(heading):
     component -- or the wrong quaternion element -- gives 0.0 for every one of these,
     which is indistinguishable from a robot that never turns."""
     q = (0.0, 0.0, math.sin(heading / 2), math.cos(heading / 2))
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("odom", _shipped_odom(q=q))
         st.tick()
@@ -1873,7 +1870,7 @@ def test_shipped_yaw_is_the_heading_about_the_odometry_z_axis(heading):
 def test_shipped_yaw_wraps_rather_than_accumulating():
     """atan2's range is (-pi, pi]. Pinned because the doc promises it and a rule
     comparing two headings has to know that -3.13 and 3.13 are neighbours."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("odom", _shipped_odom(
             q=(0.0, 0.0, math.sin(1.75 * math.pi), math.cos(1.75 * math.pi))))
@@ -1885,7 +1882,7 @@ def test_shipped_goal_field_paths_are_pinned():
     """`/next_waypoint` is a PointStamped and both sims' `/goal_pose` is a PoseStamped,
     so the two field paths genuinely differ -- and a wrong one leaves the goal on its
     default forever, which reads as a goal at the odometry origin."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("goal", _goal_msg(name, x=3.0, y=-4.0, z=99.0))
         st.tick()
@@ -1896,7 +1893,7 @@ def test_shipped_goal_field_paths_are_pinned():
 
 def test_shipped_dist_to_goal_is_planar_distance_from_the_pose_to_the_goal():
     """Three cases the arithmetic has to get right, and one it has to ignore."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
 
         # Goal directly ahead: 5 m along +X.
@@ -1926,7 +1923,7 @@ def test_shipped_dist_to_goal_ignores_height():
     """Planar on purpose: the z of a commanded waypoint is whatever the publisher
     stamped it at, not ground the robot has to cover. Including it would make
     "arrived" depend on the goal publisher's choice of altitude."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("odom", _shipped_odom(px=0.0, py=0.0, pz=0.78))
         st.update("goal", _goal_msg(name, x=3.0, y=4.0, z=25.0))
@@ -1937,7 +1934,7 @@ def test_shipped_dist_to_goal_ignores_height():
 def test_shipped_dist_to_goal_is_recomputed_every_tick_as_the_robot_moves():
     """It is a tick-step, so it tracks the pose even on ticks where no goal message
     arrives -- a goal topic that publishes once must not freeze the distance."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("goal", _goal_msg(name, x=10.0, y=0.0))         # once, and never again
         seen = []
@@ -1952,7 +1949,7 @@ def test_shipped_goal_keys_hold_their_defaults_when_no_goal_arrives():
     """A silent goal topic must leave the keys at their defaults and the fold intact.
     The failure this pins is not a wrong number, it is a TypeError out of the middle of
     tick() on a robot that has simply not been given a mission yet."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         spec = adapter_spec.load(name)
         st = adapter_spec.SensorState(spec)
         assert st.sensor_eval()["goal_x"] == 0.0, name
@@ -2007,7 +2004,7 @@ def _planner_sourced_keys(spec) -> dict:
     """key -> the planner-status source ids that write it, for one loaded spec."""
     out: dict = {}
     for src in spec.sources:
-        if not _is_planner_self_report(src.topic, src.type):
+        if not _is_planner_self_report(src.topic or "/" + src.id, src.type):
             continue
         for step in src.steps:
             for key in step.keys:
@@ -2018,7 +2015,7 @@ def _planner_sourced_keys(spec) -> dict:
 def test_no_position_or_goal_key_is_sourced_from_a_planner_status_topic():
     """The guard. Wire goal_x to /path_manager/status and this is what fails."""
     protected = POSE_KEYS | GOAL_KEYS
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         spec = adapter_spec.load(name)
         assert protected <= set(spec.keys()), f"{name}: the guard protects nothing"
         offending = {k: v for k, v in _planner_sourced_keys(spec).items()
@@ -2037,8 +2034,8 @@ def test_the_planner_independence_guard_is_not_vacuous():
     section is rewritten -- but until then a silently-inert guard is worse than none."""
     matched = {
         name: sorted(s.id for s in adapter_spec.load(name).sources
-                     if _is_planner_self_report(s.topic, s.type))
-        for name in adapter_spec.available()
+                     if _is_planner_self_report(s.topic or "/" + s.id, s.type))
+        for name in NAV_ADAPTERS
     }
     assert all(matched.values()), matched
     # ...and it matches the two families separately: TRAV's status JSON on the robot,
@@ -2077,7 +2074,7 @@ def test_the_planner_independence_guard_catches_the_regression_it_exists_for():
 
 
 def test_shipped_upright_flag_falls_on_height_and_on_tilt():
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
 
         st.update("odom", _shipped_odom(pz=0.2))          # collapsed on the floor
@@ -2140,7 +2137,7 @@ def test_shipped_vision_source_reads_the_float32_data_field():
     """`std_msgs/msg/Float32` carries its value in `data` and nowhere else, and the
     step declares no default -- so a typo makes the key silently hold 0.0, which
     reads as "the goal is not in view" for the whole run."""
-    for name in adapter_spec.available():
+    for name in NAV_ADAPTERS:
         st = adapter_spec.SensorState(adapter_spec.load(name))
         st.update("vision", _ns(data=0.8712))
         st.tick()
@@ -2313,7 +2310,7 @@ SHIPPED_DEFAULT_OVERRIDES = {
 
 
 def test_shipped_adapter_level_defaults_are_pinned():
-    assert set(adapter_spec.available()) == set(SHIPPED_DEFAULT_OVERRIDES)
+    assert set(NAV_ADAPTERS) == set(SHIPPED_DEFAULT_OVERRIDES)
     for name, overrides in SHIPPED_DEFAULT_OVERRIDES.items():
         held = adapter_spec.SensorState(adapter_spec.load(name)).sensor_eval()
         assert held["num_waypoints"] == overrides.get("num_waypoints", 0), name
@@ -2329,6 +2326,7 @@ SHIPPED_DESCRIBE_KEYS = {
                 "image_similarity_to_goal"],
     "mujoco": ["min_range", "nav_state", "dist_to_goal", "image_similarity_to_goal"],
     "isaac_lab": ["min_range", "nav_state", "dist_to_goal", "image_similarity_to_goal"],
+    "g1_pick_place_sim": ["contact_groups", "pelvis_z", "gravity_z", "camera_fresh"],
 }
 
 
@@ -2364,19 +2362,23 @@ def test_every_shipped_descriptor_ticks_without_data():
 
 #: source id -> (expected_hz, where the number comes from)
 G1_RATES = {
-    # `sportmode_odom_bridge.py` is a pass-through of the G1 firmware's
-    # /odommodestate, so the rate is the firmware's and is not stated anywhere in the
-    # repo. 10 Hz is a deliberate FLOOR, not a measurement: a locomotion state stream
-    # slower than that is broken, so this catches a collapse without false-alarming on
-    # a stream that is really faster. Under-declaring is the safe direction -- it makes
-    # the discarded-samples check under-report rather than cry wolf. Refine it the
-    # first time the robot is on the network to measure.
-    "odom": 10.0,
-    # The Depth-Anything loop measured 74 ms per iteration on the Jetson (~13.5 Hz)
-    # while capturing at --fps 30. Declared below the measurement so a loaded Jetson
-    # does not read as a fault.
-    "points": 10.0,
-    "camera": 10.0,
+    # MEASURED on the robot, 2026-08-31, `ros2 topic hz` over 12 s with TRAV's stack up:
+    # 500.794 Hz. `sportmode_odom_bridge.py` is a pass-through of the G1 firmware's
+    # /odommodestate, so this is the firmware's rate. The previous 10.0 was a deliberate
+    # floor with "refine it the first time the robot is on the network to measure"
+    # written beside it; this is that refinement, and the floor was out by 50x.
+    #
+    # It matters beyond bookkeeping: at 1 Hz ticks the discarded-samples warning now
+    # reports 499 samples in 500 rather than 9 in 10, which is the true cost of folding
+    # `last` over this source.
+    "odom": 500.0,
+    # MEASURED 5.871 Hz, not the ~13.5 the Depth-Anything loop hits unloaded -- the
+    # Jetson is running the whole nav stack beside it. Declared just below the
+    # measurement, per the rule that under-declaring makes the health check under-report
+    # rather than cry wolf on a loaded robot.
+    "points": 5.0,
+    # MEASURED 21.942 Hz on /depth_anything/color_image. Declared just below it.
+    "camera": 20.0,
     # path_manager publishes status per planning cycle. control_step runs at
     # `control_hz` (20.0) but only publishes in manual mode; in automatic it publishes
     # per replan, and `replan_hz` defaults to 5.0. The lower of the two is what a

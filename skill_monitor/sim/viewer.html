@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Episode Monitor</title>
+<style>
+:root { --bg:#f7f7f5; --panel:#fff; --fg:#1d1d1b; --mute:#6b6b66; --line:#ddddd8;
+        --ok:#2f8f4e; --bad:#c0392b; --warn:#b7791f; --off:#e6e6e1; --cur:#2563eb; --seen:#bcd3f7; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#161615; --panel:#1f1f1d; --fg:#ececea; --mute:#9a9a94; --line:#33332f;
+          --ok:#4caf6e; --bad:#e0584a; --warn:#d69e2e; --off:#2a2a27; --cur:#60a5fa; --seen:#2b3f5e; }
+}
+* { box-sizing:border-box; }
+body { margin:0; font:13px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--fg);
+       display:grid; grid-template-columns:minmax(280px,26%) 1fr; height:100vh; }
+#list { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+#filters { padding:8px; display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
+select, input { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 5px; font:inherit; }
+#count { color:var(--mute); padding:4px 8px; }
+#rows { overflow:auto; flex:1; }
+.row { padding:6px 8px; border-bottom:1px solid var(--line); cursor:pointer; }
+.row:hover { background:var(--panel); } .row.sel { background:var(--panel); box-shadow:inset 3px 0 var(--cur); }
+.name { font-family:ui-monospace,monospace; font-size:11px; word-break:break-all; }
+.meta { color:var(--mute); font-size:12px; }
+.F { color:var(--bad); font-weight:600; } .S { color:var(--ok); font-weight:600; } .U { color:var(--warn); font-weight:600; }
+#main { overflow:auto; min-width:0; }
+#head { position:sticky; top:0; z-index:2; background:var(--bg); padding:10px 16px 0; border-bottom:1px solid var(--line); }
+.cards { display:flex; gap:10px; flex-wrap:wrap; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+.card h3 { margin:0 0 4px; font-size:11px; text-transform:uppercase; color:var(--mute); letter-spacing:.04em; }
+.note { color:var(--mute); font-size:11px; }
+#controls { display:flex; gap:8px; align-items:center; margin:8px 0; }
+#t { flex:1; } #tlabel { font-family:ui-monospace,monospace; min-width:60px; }
+button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 10px; cursor:pointer; font:inherit; }
+#tabs button { border-radius:4px 4px 0 0; border-bottom:none; } #tabs button.on { background:var(--cur); color:#fff; border-color:var(--cur); }
+.tab { padding:12px 16px; } .tab[hidden] { display:none; }
+#top { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
+#frame { width:320px; aspect-ratio:4/3; background:var(--off); border-radius:6px; display:block; }
+#chart { width:100%; display:block; cursor:crosshair; margin-top:10px; }
+table { border-collapse:collapse; font-size:12px; width:100%; }
+th { text-align:left; color:var(--mute); font-weight:500; border-bottom:1px solid var(--line); padding:3px 8px 3px 0; }
+td { padding:3px 8px 3px 0; vertical-align:top; border-bottom:1px solid var(--line); }
+td.k, .mono { font-family:ui-monospace,monospace; font-size:11px; }
+.pill { display:inline-block; padding:0 6px; border-radius:9px; font-size:11px; font-weight:600; }
+.pill.T { background:var(--ok); color:#fff; } .pill.Fa { background:var(--off); color:var(--mute); }
+.pill.V { background:var(--bad); color:#fff; } .pill.A { background:var(--ok); color:#fff; } .pill.I { background:var(--off); color:var(--fg); }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:10px; }
+.aut svg { width:100%; height:auto; display:block; }
+.aut text { fill:var(--fg); font:11px ui-monospace,monospace; }
+.big { font-size:22px; font-weight:700; }
+pre { margin:0; white-space:pre-wrap; word-break:break-all; font:11px/1.35 ui-monospace,monospace; max-height:140px; overflow:auto; }
+h2 { font-size:13px; margin:16px 0 6px; } h2:first-child { margin-top:0; }
+#empty { color:var(--mute); padding:40px; }
+</style>
+</head>
+<body>
+<div id="list">
+  <button id="testBtn" style="margin:8px 8px 0;width:calc(100% - 16px)">Test: verdicts vs ground truth (F1)</button>
+  <div id="filters">
+    <select id="fReason"><option value="">every label</option></select>
+    <select id="fVerdict"><option value="">every verdict</option><option>FAILURE</option><option>SUCCESS</option></select>
+    <select id="fAgree"><option value="">agree or not</option><option value="True">cause agrees</option><option value="False">cause disagrees</option></select>
+    <input id="fText" placeholder="search path">
+  </div>
+  <div id="count"></div>
+  <div id="rows"></div>
+</div>
+
+<div id="main"><div id="empty">Pick an episode on the left.</div><div id="test" hidden style="padding:12px 16px"></div><div id="ep" hidden>
+  <div id="head">
+    <div class="cards">
+      <div class="card"><h3>Episode verdict</h3><div id="verdict"></div></div>
+      <div class="card"><h3>Now</h3><div id="now-line"></div></div>
+      <div class="card"><h3>Dataset label</h3><div id="label"></div>
+        <div class="note">joined after the run; the monitor never sees it</div></div>
+    </div>
+    <div id="controls">
+      <button id="play">▶</button><input id="t" type="range" min="0" value="0"><span id="tlabel"></span>
+    </div>
+    <div id="tabs"><button data-tab="overview" class="on">Overview</button><button data-tab="monitor">Monitor</button><button data-tab="topics">Topics</button><button data-tab="spec">Spec</button></div>
+  </div>
+
+  <div class="tab" id="tab-overview">
+    <div id="top">
+      <div><canvas id="frame" width="320" height="240" aria-label="head camera"></canvas>
+        <div class="note">head camera, colours corrected on display; <span id="fnote"></span></div></div>
+      <div class="card" style="flex:1;min-width:260px"><h3>Sensor values at this tick</h3><table id="sens"></table></div>
+    </div>
+    <canvas id="chart"></canvas>
+    <div class="note">Phases, then signals, then every proposition (filled = true), then every formula and phase fault
+      (red from the tick the monitor rules it violated). Click to seek.</div>
+  </div>
+
+  <div class="tab" id="tab-monitor" hidden>
+    <div class="cards" style="margin-bottom:10px">
+      <div class="card"><h3>Verdict at this tick</h3><div id="m-verdict" class="big"></div></div>
+      <div class="card"><h3>Phase</h3><div id="m-phase"></div></div>
+      <div class="card" style="flex:1"><h3>Faults so far</h3><div id="m-faults"></div></div>
+    </div>
+    <h2>The whole spec as one automaton <span class="note">the product of every formula and failure mode, as the monitor builds it at start-up. Phase faults (timeouts, progress, invariants) are judged by the phase machine beside it, not by this automaton.</span></h2>
+    <div class="card aut" id="m-combined"></div>
+    <h2>Automata <span class="note">one per formula and failure mode; filled = current state, blue edge = the transition this tick took, shaded = visited this episode, double ring = accepting, square = sink</span></h2>
+    <div class="grid" id="m-aut"></div>
+  </div>
+
+  <div class="tab" id="tab-topics" hidden>
+    <div class="note" style="margin-bottom:8px">Raw sensor topics only. Age is red past the freshness window; the message is the last one received at or before this tick.</div>
+    <table id="topics"></table>
+    <h2>Withheld from the monitor</h2><div id="withheld" class="note"></div>
+  </div>
+
+  <div class="tab" id="tab-spec" hidden><div id="spec"></div>
+    <h2>Prompt that generates the spec <span class="note">describer/generate_formulas.py: the skill description + the adapter's keys in, APs, formulas and phases out</span></h2>
+    <div id="spec-prompt" class="note">loading…</div>
+    <h2>Sent to a language model <span class="note">built by core/llm_prompt.py for this tick, the same builder the evaluator uses</span></h2>
+    <div id="prompts" class="note">pick an episode</div></div>
+</div></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SIGNALS = [["contact_groups", "contacts"], ["pelvis_z", "pelvis z"], ["gravity_z", "gravity z"]];
+let rows = [], ctx = {}, trace = null, k = 0, timer = null, tab = "overview", shown = null;
+
+function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function fmt(v) { return typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(3)) : String(v); }
+function pill(v) { return v === true ? `<span class="pill T">true</span>` : v === false ? `<span class="pill Fa">false</span>` : esc(v); }
+function stat(s) { return `<span class="pill ${s === "VIOLATED" ? "V" : s === "ACCEPTED" ? "A" : "I"}">${esc(s)}</span>`; }
+function vcls(v) { return v === "VIOLATED" || v === "FAILURE" ? "F" : v === "SATISFIED" || v === "SUCCESS" ? "S" : "U"; }
+
+async function boot() {
+  rows = await (await fetch("/api/episodes")).json();
+  ctx = await (await fetch("/api/monitor")).json();
+  [...new Set(rows.map((r) => r.label_reason))].sort().forEach((r) => {
+    const o = document.createElement("option"); o.value = o.textContent = r; $("fReason").append(o);
+  });
+  ["fReason", "fVerdict", "fAgree", "fText"].forEach((id) => $(id).addEventListener("input", renderList));
+  document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  $("testBtn").onclick = renderTest;
+  renderList();
+  renderSpec();
+  const h = new URLSearchParams(location.hash.slice(1));   // deep link: #ep=<path>&t=<s>&tab=<tab>
+  if (h.get("view") === "test") return renderTest();
+  if (h.get("tab")) showTab(h.get("tab"));
+  if (h.get("ep")) await open(h.get("ep"), document.querySelector(`.row[data-ep="${CSS.escape(h.get("ep"))}"]`), +h.get("t") || 0);
+}
+
+/* Dataset-level: the monitor's episode verdict against the dataset's ground truth
+   (failure = positive). Computed server-side by episodes.metrics. */
+async function renderTest() {
+  const m = await (await fetch("/api/metrics")).json();
+  history.replaceState(null, "", "#view=test");
+  $("empty").hidden = true; $("ep").hidden = true; $("test").hidden = false;
+  document.querySelectorAll(".row.sel").forEach((x) => x.classList.remove("sel"));
+  const pct = (x) => x == null ? "n/a" : (100 * x).toFixed(1) + "%";
+  const tile = (n, v, note = "") => `<div class="card"><h3>${n}</h3><div style="font-size:26px;font-weight:600">${v}</div><div class="note">${note}</div></div>`;
+  const causes = [...new Set(Object.values(m.confusion).flatMap((r) => Object.keys(r)))].sort();
+  const eps = (xs) => xs.length ? xs.map((e) => `<div class="row" data-ep="${esc(e)}"><div class="name">${esc(e)}</div></div>`).join("") : `<span class="note">none</span>`;
+  $("test").innerHTML = `<h2>Test: monitor verdict vs ground truth</h2>
+    <div class="note" style="margin-bottom:8px">${m.with_ground_truth} of ${m.episodes} episodes have ground truth (the dataset's success label, which the monitor never sees).
+      Positive class = failure: the monitor's episode verdict FAILURE is a detection.</div>
+    ${m.warning ? `<div class="card" style="border-color:var(--warn);margin-bottom:10px"><span class="U">Caveat</span> ${esc(m.warning)}</div>` : ""}
+    <div class="cards" style="margin-bottom:10px">
+      ${tile("F1", m.f1 == null ? "n/a" : m.f1.toFixed(3), m.warning ? "upper bound" : "")}
+      ${tile("Precision", pct(m.precision), m.warning ? "upper bound" : "")}
+      ${tile("Recall", pct(m.recall), `${m.tp} of ${m.tp + m.fn} failures caught`)}
+      ${tile("Accuracy", pct(m.accuracy))}
+      ${tile("Cause agrees", m.cause_judged ? pct(m.cause_agrees / m.cause_judged) : "n/a",
+        m.cause_judged ? `${m.cause_agrees} of ${m.cause_judged} caught` : "not judged: no label↔cause map for this spec's fault names")}
+      ${tile("Median lead", m.lead_s_median == null ? "n/a" : m.lead_s_median.toFixed(1) + " s", "label time − detection time; negative = flagged after the labelled event")}
+      ${tile("Manual rejects flagged", `${m.manual_rejects_flagged} / ${m.manual_rejects}`, "glitching videos, labelled failure")}
+    </div>
+    <div class="cards" style="margin-bottom:10px">
+      <div class="card"><h3>Confusion matrix</h3><table>
+        <tr><th></th><th>monitor FAILURE</th><th>monitor SUCCESS</th></tr>
+        <tr><td class="k">truth failure</td><td>TP ${m.tp}</td><td class="${m.fn ? "F" : ""}">FN ${m.fn}</td></tr>
+        <tr><td class="k">truth success</td><td class="${m.fp ? "F" : ""}">FP ${m.fp}</td><td>TN ${m.tn}</td></tr></table></div>
+      <div class="card" style="flex:1"><h3>Label reason → monitor cause (failures)</h3><table>
+        <tr><th>label / cause</th>${causes.map((c) => `<th class="mono">${esc(c)}</th>`).join("")}</tr>
+        ${Object.entries(m.confusion).sort().map(([l, r]) => `<tr><td class="k">${esc(l)}</td>${causes.map((c) =>
+          `<td class="${c === "SUCCESS" && r[c] ? "F" : ""}">${r[c] || ""}</td>`).join("")}</tr>`).join("")}</table></div>
+    </div>
+    <div class="cards">
+      <div class="card" style="flex:1"><h3>Missed failures (FN) · click to open</h3>${eps(m.missed)}</div>
+      <div class="card" style="flex:1"><h3>False alarms (FP)</h3>${eps(m.false_alarms)}</div>
+    </div>`;
+  $("test").querySelectorAll(".row").forEach((el) => el.onclick = () =>
+    open(el.dataset.ep, document.querySelector(`#rows .row[data-ep="${CSS.escape(el.dataset.ep)}"]`)));
+}
+
+function showTab(name) {
+  tab = name;
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((d) => d.hidden = d.id !== "tab-" + name);
+  if (trace) seek(k);
+}
+
+function renderList() {
+  const f = { r: $("fReason").value, v: $("fVerdict").value, a: $("fAgree").value, t: $("fText").value.toLowerCase() };
+  const list = rows.filter((r) => (!f.r || r.label_reason === f.r) && (!f.v || r.verdict === f.v)
+    && (!f.a || r.agrees === f.a) && (!f.t || r.episode.toLowerCase().includes(f.t)));
+  $("count").textContent = `${list.length} of ${rows.length} episodes`;
+  $("rows").innerHTML = list.map((r) => `<div class="row" data-ep="${esc(r.episode)}">
+    <div class="name">${esc(r.episode)}</div>
+    <div class="meta"><span class="${vcls(r.verdict)}">${r.verdict}</span> ${esc(r.cause)}
+      ${r.t_detect ? "@ " + r.t_detect + " s" : ""} · label ${esc(r.label_reason)}
+      ${r.manual_reject && r.manual_reject !== "False" ? "· manual reject" : ""}</div></div>`).join("");
+  document.querySelectorAll(".row").forEach((el) => el.onclick = () => open(el.dataset.ep, el));
+}
+
+async function open(ep, el, t0 = 0) {
+  document.querySelectorAll(".row.sel").forEach((x) => x.classList.remove("sel"));
+  if (el) { el.classList.add("sel"); el.scrollIntoView({ block: "nearest" }); }
+  const res = await fetch("/api/trace?ep=" + encodeURIComponent(ep));
+  if (!res.ok) { $("empty").textContent = await res.text(); $("ep").hidden = true; $("empty").hidden = false; return; }
+  trace = await res.json();
+  $("empty").hidden = true; $("test").hidden = true; $("ep").hidden = false;
+  const r = trace.result, l = trace.label;
+  $("verdict").innerHTML = `<span class="${vcls(r.verdict)}">${r.verdict}</span> ${esc(r.cause)}
+    ${r.t_detect != null ? "at " + r.t_detect + " s" : ""}`;
+  $("label").innerHTML = l.reason ? `${esc(l.reason)}, ${esc(l.seconds)} s, success=${esc(l.success)}
+    ${l.manual_reject && l.manual_reject !== "False" ? ", <b>manual reject</b>" : ""}` : "none";
+  $("fnote").textContent = trace.frames.length ? `${trace.frames.length} frames` : "no frames recorded";
+  $("t").max = trace.ticks.length - 1;
+  shown = null; stop(); seek(Math.max(0, trace.ticks.findIndex((x) => x.t >= t0)));
+}
+
+function frameAt(t) {   // last frame at or before t (the first one before any has arrived)
+  let best = trace.frames.length ? trace.frames[0][1] : null;
+  for (const [ft, f] of trace.frames) { if (ft <= t) best = f; else break; }
+  return best;
+}
+
+// The recorded JPEGs have R and B swapped: decode, swap the two channels, draw.
+function showFrame(canvas, f) {
+  const g = canvas.getContext("2d");
+  if (!f) { g.clearRect(0, 0, canvas.width, canvas.height); return; }
+  const img = new Image();
+  img.onload = () => {
+    if (canvas.dataset.want !== f) return;            // a newer frame was asked for meanwhile
+    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, canvas.width, canvas.height), px = d.data;
+    for (let i = 0; i < px.length; i += 4) { const r = px[i]; px[i] = px[i + 2]; px[i + 2] = r; }
+    g.putImageData(d, 0, 0);
+  };
+  img.onerror = () => { $("fnote").textContent = "frame failed to load: " + f; };
+  canvas.dataset.want = f;
+  img.src = "/frame?f=" + encodeURIComponent(f);
+}
+
+function seek(i) {
+  k = Math.max(0, Math.min(trace.ticks.length - 1, i));
+  const tk = trace.ticks[k];
+  $("t").value = k; $("tlabel").textContent = tk.t.toFixed(1) + " s";
+  history.replaceState(null, "", `#ep=${encodeURIComponent(trace.episode)}&t=${tk.t}&tab=${tab}`);
+  const ph = tk.phase || {};
+  $("now-line").innerHTML = `<span class="${vcls(tk.verdict)}">${esc(tk.verdict || "")}</span> · phase <b>${esc(ph.name || "—")}</b>`
+    + (ph.max_steps ? ` ${ph.steps}/${ph.max_steps}` : "");
+  if (tab === "overview") renderOverview(tk);
+  if (tab === "monitor") renderMonitor(tk);
+  if (tab === "topics") renderTopics(tk);
+  if (tab === "spec") renderSpecValues(tk);
+}
+
+function renderOverview(tk) {
+  const f = frameAt(tk.t);
+  if (f !== shown) { shown = f; showFrame($("frame"), f); }
+  const bad = Object.entries(tk.status).filter(([, s]) => s === "VIOLATED").map(([n]) => n)
+    .concat(Object.keys(tk.faults || {}));
+  $("sens").innerHTML = Object.entries(tk.sensor).map(([n, v]) => `<tr><td class="k">${esc(n)}</td><td>${typeof v === "boolean" ? pill(v) : esc(fmt(v))}</td></tr>`).join("")
+    + `<tr><td class="k">violated</td><td class="${bad.length ? "F" : ""}">${esc(bad.join(", ") || "none")}</td></tr>`;
+  drawChart();
+}
+
+function renderMonitor(tk) {
+  $("m-verdict").innerHTML = `<span class="${vcls(tk.verdict)}">${esc(tk.verdict)}</span>`;
+  const ph = tk.phase || {};
+  const phases = (ctx.spec && ctx.spec.execution_phases) || [];
+  $("m-phase").innerHTML = phases.map((p, i) => `<span class="pill ${i === ph.index ? "A" : "I"}">${esc(p.phase)}</span>`).join(" → ")
+    + `<div class="note">${ph.max_steps ? `step ${ph.steps}/${ph.max_steps} in phase · ` : ""}progress misses ${ph.progress_misses ?? 0}${ph.fault ? ` · <span class="F">${esc(ph.fault)}</span>` : ""}</div>`;
+  const now = Object.entries(trace.result.faults || {}).filter(([, t]) => t <= tk.t);
+  $("m-faults").innerHTML = now.length ? now.map(([n, t]) => `<div><span class="F">${esc(n)}</span> at ${t} s</div>`).join("")
+    : `<span class="note">none yet</span>`;
+  const visited = {};
+  for (let j = 0; j <= k; j++) for (const [n, s] of Object.entries(trace.ticks[j].automata || {})) (visited[n] ||= new Set()).add(s);
+  const prevTk = trace.ticks[Math.max(0, k - 1)];
+  const graphs = ctx.automata || [];
+  renderCombined(tk, prevTk);
+  $("m-aut").innerHTML = graphs.length ? graphs.map((g) => `<div class="card aut">
+      <div style="display:flex;justify-content:space-between;gap:8px"><b class="mono">${esc(g.name)}</b>${stat(tk.status[g.name] || "?")}</div>
+      <div class="note mono">${esc(g.formula)}</div>${autSvg(g, (tk.automata || {})[g.name], visited[g.name] || new Set(),
+        k > 0 ? (prevTk.automata || {})[g.name] : null)}</div>`).join("")
+    : `<div class="note">No automaton graphs in monitor.json (the run had no Spot monitor). Statuses: ${Object.entries(tk.status).map(([n, s]) => esc(n) + " " + stat(s)).join(" · ")}</div>`;
+}
+
+/* The product automaton: which state the monitor is in, the edge this tick's
+   observation took, and the APs that edge was decided on. */
+function renderCombined(tk, prevTk) {
+  const g = ctx.combined, c = tk.combined;
+  if (!g || !c) { $("m-combined").innerHTML = `<div class="note">No product automaton in this trace (re-run <code>episodes eval --traces</code> with Spot).</div>`; return; }
+  const seen = new Set();
+  for (let j = 0; j <= k; j++) if (trace.ticks[j].combined) seen.add(trace.ticks[j].combined.state);
+  const from = k > 0 && prevTk.combined ? prevTk.combined.state : null;
+  const taken = g.edges.filter((e) => e.from === (from ?? g.initial) && e.to === c.state).map((e) => e.label);
+  const st = g.states.find((x) => x.id === c.state) || {};
+  // Violated APs: this tick's, or -- once in the rejecting sink -- the ones that sent it there.
+  let bad = culprits(g, from ?? g.initial, tk.aps), cause = null, since = null;
+  if (dead(g, c.state)) {
+    const j = trace.ticks.findIndex((t) => t.combined && dead(g, t.combined.state));
+    const pj = j > 0 ? trace.ticks[j - 1].combined.state : g.initial;
+    if (j >= 0 && !dead(g, pj)) { cause = culprits(g, pj, trace.ticks[j].aps); since = trace.ticks[j].t; bad = culprits(g, pj, tk.aps); }
+  }
+  const aps = Object.entries(tk.aps).map(([a, v]) => `<span class="mono${bad.includes(a) ? " F" : ""}">${esc(a)}</span>=${pill(v)}`).join(" ");
+  const list = (xs) => `<span class="F mono">${xs.map(esc).join(", ")}</span>`;
+  const badRow = cause
+    ? `now ${bad.length ? list(bad) : `<span class="note">none</span>`} · entered sink <b>${c.state}</b> at ${since} s on ${list(cause)} (the verdict cannot change)`
+    : bad.length ? `${list(bad)} · no edge out of state <b>${from ?? g.initial}</b> that keeps the spec alive holds`
+    : `<span class="note">none: an edge that keeps the spec alive holds</span>`;
+  $("m-combined").innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b class="mono">${esc(g.name)}</b>${stat(c.status)}</div>
+    <div class="note mono">${esc(g.formula)}</div>
+    ${autSvg(g, c.state, seen, from)}
+    <table style="margin-top:6px"><tr><td class="k">evaluating</td><td>state <b>${c.state}</b>${st.accepting ? " (accepting)" : ""}${st.sink ? " (sink)" : ""}
+      ${from !== null ? ` · came from <b>${from}</b> along <span class="mono">${esc(taken.join(" | ") || "?")}</span>` : " · initial"}</td></tr>
+      <tr><td class="k">violated AP</td><td>${badRow}</td></tr>
+      <tr><td class="k">on these APs</td><td>${aps}</td></tr>
+      <tr><td class="k">next, from here</td><td class="mono">${g.edges.filter((e) => e.from === c.state).map((e) => `→ ${e.to} when ${esc(e.label)}`).join("<br>")}</td></tr></table>`;
+}
+
+/* A rejecting sink: once there, no continuation is accepted. */
+function dead(g, id) { const s = g.states.find((x) => x.id === id) || {}; return !!s.sink && !s.accepting; }
+
+/* Which APs block every edge out of `from` that avoids a rejecting sink. Spot labels
+   are DNF ("a & !b | c", "1"); an AP is blamed when its current value falsifies a
+   literal in every live disjunct. None holds but no AP is common -> the union.
+   Unknown (non-boolean) APs are never blamed. */
+function culprits(g, from, aps) {
+  let common = null; const all = new Set();
+  for (const e of g.edges.filter((e) => e.from === from && !dead(g, e.to)))
+    for (const conj of e.label.split("|")) {
+      const bad = conj.split("&").map((l) => l.trim().replace(/[()]/g, "")).filter((l) => l && l !== "1")
+        .filter((l) => { const n = l.replace(/^!/, ""); return typeof aps[n] === "boolean" && aps[n] === l.startsWith("!"); })
+        .map((l) => l.replace(/^!/, ""));
+      if (!bad.length) return [];  // this disjunct holds (or is undecided): nothing violated
+      bad.forEach((a) => all.add(a));
+      common = common === null ? new Set(bad) : new Set([...common].filter((a) => bad.includes(a)));
+    }
+  return [...(common && common.size ? common : all)];
+}
+
+/* One automaton as SVG: states in a row, self-loops above, forward edges straight
+   (or arced over skipped states), backward edges arced below. Spot's edge labels as given. */
+function autSvg(g, cur, seen, prev = null) {
+  const byPair = {};
+  for (const e of g.edges) (byPair[e.from + ">" + e.to] ||= []).push(e.label);
+  const longest = Math.max(8, ...Object.values(byPair).map((l) => l.join(" | ").length));
+  const gap = Math.max(150, Math.min(520, longest * 6.8 + 30));
+  // Left to right in the order the states are reached from the initial one.
+  const order = [g.initial], pos = {};
+  for (let i = 0; i < order.length; i++)
+    for (const e of g.edges) if (e.from === order[i] && !order.includes(e.to)) order.push(e.to);
+  for (const st of g.states) if (!order.includes(st.id)) order.push(st.id);
+  order.forEach((id, i) => pos[id] = i);
+  // A self-loop's label is centred on its state, so the margins must hold half the longest.
+  const M = Math.max(60, longest * 3.4 + 10);
+  const n = g.states.length, P = (id) => M + pos[id] * gap, Y = 80, R = 18, W = 2 * M + (n - 1) * gap;
+  let s = `<svg viewBox="0 0 ${W} 200" role="img" aria-label="automaton ${esc(g.name)}"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${css("--mute")}"/></marker></defs>`;
+  const wide = Math.max(1, ...Object.values(byPair).map((l) => l.join(" | ").length)) > 22;
+  for (const [key, labels] of Object.entries(byPair)) {
+    const [a, b] = key.split(">").map(Number), lab = esc(labels.join(" | "));
+    const hot = prev !== null && prev !== undefined && a === prev && b === cur;
+    const line = hot ? css("--cur") : css("--mute"), sw = hot ? 3 : 1;
+    if (a === b) {
+      s += `<path d="M${P(a) - 8},${Y - R + 2} C${P(a) - 30},${Y - 70} ${P(a) + 30},${Y - 70} ${P(a) + 8},${Y - R + 2}" fill="none" stroke="${line}" stroke-width="${sw}" marker-end="url(#ah)"/>`
+        + `<text x="${P(a)}" y="${Y - 58}" text-anchor="middle">${lab}</text>`;
+    } else if (pos[b] === pos[a] + 1) {
+      s += `<line x1="${P(a) + R}" y1="${Y}" x2="${P(b) - R}" y2="${Y}" stroke="${line}" stroke-width="${sw}" marker-end="url(#ah)"/>`
+        + `<text x="${(P(a) + P(b)) / 2}" y="${Y - 6}" text-anchor="middle">${lab}</text>`;
+    } else {
+      // every non-adjacent edge below the row, backward ones deeper than forward ones
+      const span = Math.abs(pos[b] - pos[a]), down = 1, mx = (P(a) + P(b)) / 2,
+            dy = 28 + 14 * span + (pos[b] < pos[a] ? 22 : 0);
+      s += `<path d="M${P(a)},${Y + down * R} Q${mx},${Y + down * dy * 1.6} ${P(b)},${Y + down * R}" fill="none" stroke="${line}" stroke-width="${sw}" marker-end="url(#ah)"/>`
+        + `<text x="${mx}" y="${Y + down * (dy * 0.8 + 6)}" text-anchor="middle">${lab}</text>`;
+    }
+  }
+  s += `<line x1="${P(g.initial) - R - 26}" y1="${Y}" x2="${P(g.initial) - R}" y2="${Y}" stroke="${css("--mute")}" marker-end="url(#ah)"/>`;
+  for (const st of g.states) {
+    const x = P(st.id), fill = st.id === cur ? css("--cur") : seen.has(st.id) ? css("--seen") : css("--panel");
+    const stroke = st.sink && !st.accepting ? css("--bad") : css("--fg");
+    s += st.sink ? `<rect x="${x - R}" y="${Y - R}" width="${2 * R}" height="${2 * R}" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`
+                 : `<circle cx="${x}" cy="${Y}" r="${R}" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
+    if (st.accepting) s += st.sink ? `<rect x="${x - R + 4}" y="${Y - R + 4}" width="${2 * R - 8}" height="${2 * R - 8}" rx="2" fill="none" stroke="${stroke}"/>`
+                                   : `<circle cx="${x}" cy="${Y}" r="${R - 4}" fill="none" stroke="${stroke}"/>`;
+    s += `<text x="${x}" y="${Y + 4}" text-anchor="middle" style="fill:${st.id === cur ? "#fff" : css("--fg")}">${st.id}</text>`;
+  }
+  return s + `</svg>`;
+}
+
+function renderTopics(tk) {
+  const srcs = (ctx.adapter && ctx.adapter.sources) || [];
+  const fresh = ctx.fresh_s || 1;
+  $("topics").innerHTML = `<tr><th>source</th><th>topic · type</th><th>expected</th><th>this tick</th><th>total</th><th>age</th><th>last message</th></tr>`
+    + srcs.map((s) => {
+      const x = (tk.topics || {})[s.id];
+      const age = x ? `<span class="${x.age_s > fresh ? "F" : ""}">${x.age_s.toFixed(2)} s</span>` : `<span class="F">never</span>`;
+      let msg = "—";
+      if (x && s.id === "camera") msg = `<canvas class="cam" width="160" height="120" style="width:160px;border-radius:4px;background:var(--off)"></canvas><div class="note mono">${esc(x.msg)}</div>`;
+      else if (x) msg = `<pre>${esc(JSON.stringify(x.msg))}</pre>`;
+      return `<tr><td class="k">${esc(s.id)}</td><td class="mono">${esc(s.topic)}<div class="note">${esc(s.type)}</div></td>
+        <td>${esc(s.expected_hz ?? "")} Hz</td><td>${x ? x.n : 0}</td><td>${x ? x.total : 0}</td><td>${age}</td><td>${msg}</td></tr>`;
+    }).join("");
+  const cam = document.querySelector("#topics canvas.cam");
+  const x = (tk.topics || {}).camera;
+  if (cam && x) {
+    const f = trace.frames.find(([, p]) => p.endsWith("/" + x.msg));
+    if (f) showFrame(cam, f[1]);
+  }
+  const w = (ctx.scheme && ctx.scheme.withheld) || {};
+  $("withheld").innerHTML = Object.entries(w).map(([k2, v]) => `<div><span class="mono">${esc(k2)}</span> — ${esc(v)}</div>`).join("") || "—";
+}
+
+function renderSpec() {
+  const sp = ctx.spec;
+  if (!sp) { $("spec").innerHTML = `<div class="note">No monitor.json beside the traces: re-run <code>episodes eval --traces</code>.</div>`; return; }
+  const ruleOf = (d) => { const m = /True when (.*?)\.(\s|$)/.exec(d); return m ? m[1] : ""; };
+  const ph = sp.execution_phases || [];
+  const keys = (ctx.adapter && ctx.adapter.schema) || {};
+  const hs = sp.horizon_success || {};
+  $("spec").innerHTML = `
+    <h2>${esc(sp.skill_name)}</h2><div class="note">${esc(sp.description || "")}</div>
+    <h2>Atomic propositions <span class="note">value at this tick</span></h2>
+    <table><tr><th>AP</th><th>rule</th><th>meaning</th><th>now</th></tr>${Object.entries(sp.atomic_propositions).map(([n, d]) =>
+      `<tr><td class="k">${esc(n)}</td><td class="mono">${esc(ruleOf(d))}</td><td>${esc(d.replace(/^True when .*?\.\s*/, ""))}</td><td data-ap="${esc(n)}"></td></tr>`).join("")}</table>
+    <h2>Properties</h2>
+    <table><tr><th>name</th><th>LTL</th><th>now</th></tr>${(sp.ltl_formulas || []).map((f) =>
+      `<tr><td class="k">${esc(f.name)}</td><td class="mono">${esc(f.formula)}</td><td data-st="${esc(f.name)}"></td></tr>`).join("")}</table>
+    <h2>Failure modes</h2>
+    <table><tr><th>name</th><th>LTL</th><th>category</th><th>description</th><th>now</th></tr>${(sp.named_failure_modes || []).map((f) =>
+      `<tr><td class="k">${esc(f.name)}</td><td class="mono">${esc(f.formula)}</td><td>${esc(f.fault_category)}</td><td>${esc(f.description || "")}</td><td data-st="${esc(f.name)}"></td></tr>`).join("")}</table>
+    <h2>Execution phases</h2>
+    <table><tr><th>phase</th><th>enter</th><th>invariant</th><th>progress</th><th>exit</th><th>max steps</th></tr>${ph.map((p) =>
+      `<tr><td class="k">${esc(p.phase)}<div class="note">${esc(p.description || "")}</div></td><td class="mono">${esc(p.enter_condition)}</td><td class="mono">${esc(p.invariant)} <span class="note">${esc(p.invariant_fault_category || "")}</span></td><td class="mono">${esc(p.progress_condition)}</td><td class="mono">${esc(p.exit_condition)}</td><td>${esc((p.timing_bounds || {}).max_steps ?? "")}</td></tr>`).join("")}</table>
+    <h2>End of episode</h2>
+    <table><tr><td class="k">horizon</td><td>${esc(hs.at_s ?? ctx.horizon_s)} s</td></tr>
+      <tr><td class="k">success at horizon</td><td class="mono">${esc(hs.condition ?? "")} <span class="note">${esc(hs.description ?? "")}</span></td></tr>
+      <tr><td class="k">terminal success</td><td class="mono">${esc((sp.terminal_success || {}).condition ?? "")}</td></tr>
+      <tr><td class="k">terminal failure</td><td class="mono">${esc((sp.terminal_failure || {}).condition ?? "")}</td></tr></table>
+    <h2>Adapter keys <span class="note">${esc((ctx.adapter || {}).adapter || "")} · ${esc((ctx.adapter || {}).tick_hz || "")} Hz · value at this tick</span></h2>
+    <table><tr><th>key</th><th>meaning</th><th>now</th></tr>${Object.entries(keys).map(([n, v]) =>
+      `<tr><td class="k">${esc(n)}</td><td>${esc(typeof v === "string" ? v : v.doc || "")}</td><td data-key="${esc(n)}"></td></tr>`).join("")}</table>`;
+}
+
+/* Per dataset, not per tick: fetched once. */
+async function renderSpecPrompt() {
+  if (renderSpecPrompt.done) return;
+  const r = await fetch("/api/spec_prompt");
+  if (!r.ok) { $("spec-prompt").textContent = await r.text(); return; }
+  const p = await r.json(); renderSpecPrompt.done = true;
+  $("spec-prompt").innerHTML = `<div class="card" style="margin-bottom:10px">
+    <div class="note" style="margin-bottom:6px">Built from <span class="mono">${esc(p.description_file)}</span> and the adapter keys
+      <span class="mono">${esc(p.schema_keys.join(", "))}</span>. The spec on this page was written by hand from the same description
+      (spec generation is evaluated separately); this is what the generator sends for it. Its rule 1 demands a sensor rule on every AP,
+      so the camera APs above are added by hand.</div>
+    <pre style="max-height:none">${esc(p.prompt)}</pre>
+    <details><summary class="note">repair prompt, sent back with the mechanical check's problems when the reply does not validate</summary>
+      <pre style="max-height:none">${esc(p.repair)}</pre></details></div>
+    <h2>The model's response</h2>${specResponse(p.response)}`;
+}
+
+function specResponse(r) {
+  if (!r) return `<div class="card note">No response recorded yet: the prompt has not been sent to a model.
+    Send it and record the reply with <code>python3 -m skill_monitor.sim.episodes genspec --model &lt;model&gt; --out &lt;traces&gt;/spec_generation.json</code>
+    (OpenAI by default, key from <code>OPENAI_API_KEY</code>; <code>--api-url</code> for another endpoint). Then reload.</div>`;
+  const list = (xs) => xs.length ? `<span class="mono">${xs.map(esc).join(", ")}</span>` : `<span class="note">none</span>`;
+  return `<div class="card">
+    <div class="note">${esc(r.model)} at ${esc(r.api_url)}, ${esc(r.at)} · ${r.attempts.length} call(s)
+      · ${r.problems.length ? `<span class="F">problems left: ${esc(r.problems.join("; "))}</span>` : `<span class="S">passes the spec contract</span>`}</div>
+    <table style="margin:6px 0"><tr><td class="k">APs in both</td><td>${list(r.aps.both)}</td></tr>
+      <tr><td class="k">only generated</td><td>${list(r.aps.generated_only)}</td></tr>
+      <tr><td class="k">only hand-written</td><td>${list(r.aps.hand_only)}</td></tr>
+      <tr><td class="k">same rule, other name</td><td>${list((r.aps.same_rule || []).map(([g, h]) => g + " = " + h))}</td></tr></table>
+    ${r.attempts.map((a, i) => `<details ${i === r.attempts.length - 1 ? "open" : ""}><summary>${i ? "repair " + i : "first reply"}</summary>
+      ${i ? `<details><summary class="note">repair prompt sent</summary><pre style="max-height:none">${esc(a.prompt)}</pre></details>` : ""}
+      <pre style="max-height:none">${esc(JSON.stringify(a.reply, null, 2))}</pre></details>`).join("")}
+    </div>`;
+}
+
+let promptAsk = 0;
+async function renderPrompts() {
+  const ask = ++promptAsk;
+  const r = await fetch(`/api/prompt?ep=${encodeURIComponent(trace.episode)}&i=${k}`);
+  if (ask !== promptAsk) return;                       // a newer tick was asked for meanwhile
+  if (!r.ok) { $("prompts").textContent = await r.text(); return; }
+  const p = await r.json(), v = p.vision || {};
+  const vnote = (v.used_by_formulas || []).length ? "" :
+    "Not sent: no formula, phase or terminal reads these APs yet, and no vision model is wired in. This is the request a frame would carry once one is.";
+  $("prompts").innerHTML = `
+    <div class="card" style="margin-bottom:10px"><h3>Text model · APs without a rule that the monitor needs</h3>
+      ${p.text.prompt ? `<pre style="max-height:none">${esc(p.text.prompt)}</pre>`
+        : `<div>Nothing is sent: every AP the monitor needs now (<span class="mono">${esc(p.required_aps.join(", "))}</span>) has a rule and is computed from sensor values.</div>`}</div>
+    <div class="card"><h3>Vision model · camera APs (${esc((v.aps || []).join(", "))}) · frame ${esc(v.frame ? v.frame.split("/").pop() : "none")} · phase ${esc(p.phase)}</h3>
+      <div class="note" style="margin-bottom:6px">${esc(vnote)}</div>
+      ${v.request ? `<b>Instruction</b><pre style="max-height:none">${esc(v.request.messages[1].content[0].text)}</pre>
+      <b>Answer schema</b> <span class="note">each AP true / false / cannot_tell; cannot_tell = unknown, never a guess</span>
+      <pre>${esc(JSON.stringify(v.request.response_format.json_schema.schema, null, 2))}</pre>
+      <details><summary class="note">full request body</summary><pre style="max-height:none">${esc(JSON.stringify(v.request, null, 2))}</pre></details>` : "no camera APs in this spec"}</div>`;
+}
+
+function renderSpecValues(tk) {
+  renderSpecPrompt();
+  renderPrompts();
+  const vis = new Set((ctx.spec || {}).vision_aps || []);
+  document.querySelectorAll("#spec [data-ap]").forEach((td) => td.innerHTML = td.dataset.ap in tk.aps
+    ? pill(tk.aps[td.dataset.ap])
+    : `<span class="note">${vis.has(td.dataset.ap) ? "camera · not evaluated yet" : "no rule · not evaluated"}</span>`);
+  document.querySelectorAll("#spec [data-st]").forEach((td) => td.innerHTML = stat(tk.status[td.dataset.st] || "?"));
+  document.querySelectorAll("#spec [data-key]").forEach((td) => { const v = tk.sensor[td.dataset.key]; td.innerHTML = typeof v === "boolean" ? pill(v) : esc(fmt(v ?? "—")); });
+}
+
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "▶"; }
+$("play").onclick = () => {
+  if (timer) return stop();
+  $("play").textContent = "⏸";
+  timer = setInterval(() => { if (k >= trace.ticks.length - 1) stop(); else seek(k + 1); }, 100);  // 10 Hz = real time
+};
+$("t").oninput = (e) => { stop(); seek(+e.target.value); };
+
+function drawChart() {
+  const c = $("chart"), ticks = trace.ticks, n = ticks.length;
+  const aps = Object.keys(ticks[0].aps), mons = Object.keys(ticks[0].status);
+  const faultNames = Object.keys(trace.result.faults || {}).filter((f) => !mons.includes(f));
+  const SH = 40, RH = 13, LW = 150, W = c.clientWidth;
+  const H = RH + 6 + SIGNALS.length * SH + (aps.length + mons.length + faultNames.length) * RH + 20;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = W * dpr; c.height = H * dpr; c.style.height = H + "px";
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.font = "11px system-ui"; g.textBaseline = "middle";
+  const x = (i) => LW + (i / Math.max(1, n - 1)) * (W - LW - 4), mute = css("--mute");
+  const bw = (i) => Math.min(W - 4 - x(i), Math.max(1, (W - LW) / n + 0.5));
+  let y = 0;
+  // phase band
+  g.fillStyle = mute; g.fillText("phase", 4, y + RH / 2);
+  const palette = [css("--warn"), css("--ok"), css("--cur"), css("--bad")];
+  const names = ((ctx.spec || {}).execution_phases || []).map((p) => p.phase);
+  ticks.forEach((t, i) => { const pi = names.indexOf((t.phase || {}).name); g.fillStyle = pi < 0 ? css("--off") : palette[pi % palette.length]; g.fillRect(x(i), y + 1, bw(i), RH - 2); });
+  let prev = null;
+  ticks.forEach((t, i) => { const nm = (t.phase || {}).name; if (nm !== prev && names.includes(nm)) { g.fillStyle = "#fff"; g.fillText(nm, x(i) + 3, y + RH / 2); } prev = nm; });
+  y += RH + 6;
+  for (const [key, name] of SIGNALS) {
+    const vs = ticks.map((t) => t.sensor[key]).filter((v) => typeof v === "number");
+    const lo = Math.min(...vs), hi = Math.max(...vs, lo + 1e-6);
+    g.fillStyle = mute; g.fillText(`${name}  [${fmt(lo)}, ${fmt(hi)}]`, 4, y + SH / 2);
+    g.strokeStyle = css("--line"); g.strokeRect(LW, y + 2, W - LW - 4, SH - 4);
+    g.strokeStyle = css("--fg"); g.beginPath(); let pen = false;
+    ticks.forEach((t, i) => {
+      const v = t.sensor[key];
+      if (typeof v !== "number") { pen = false; return; }
+      const py = y + SH - 4 - ((v - lo) / (hi - lo)) * (SH - 8);
+      pen ? g.lineTo(x(i), py) : g.moveTo(x(i), py); pen = true;
+    });
+    g.stroke(); y += SH;
+  }
+  const raster = (list, on, colour) => list.forEach((name) => {
+    g.fillStyle = mute; g.fillText(name, 4, y + RH / 2);
+    g.fillStyle = css("--off"); g.fillRect(LW, y + 1, W - LW - 4, RH - 2);
+    g.fillStyle = colour;
+    ticks.forEach((t, i) => { if (on(t, name)) g.fillRect(x(i), y + 1, bw(i), RH - 2); });
+    y += RH;
+  });
+  raster(aps, (t, a) => t.aps[a], css("--ok"));
+  y += 6;
+  raster(mons, (t, m) => t.status[m] === "VIOLATED", css("--bad"));
+  raster(faultNames, (t, f) => (t.faults || {})[f] !== undefined, css("--bad"));
+  g.strokeStyle = css("--cur"); g.lineWidth = 2; g.beginPath(); g.moveTo(x(k), 0); g.lineTo(x(k), H); g.stroke();
+  c.onclick = (e) => { stop(); seek(Math.round(((e.offsetX - LW) / (W - LW - 4)) * (n - 1))); };
+}
+window.addEventListener("resize", () => trace && seek(k));
+boot();
+</script>
+</body>
+</html>
